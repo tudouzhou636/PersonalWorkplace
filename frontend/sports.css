@@ -1,0 +1,7 @@
+.next{background:#153e40;color:white}.next p{color:#99ded4}
+.next h2{font-size:24px;margin:6px 0}.race{padding:9px 12px;margin:0;border-bottom:1px solid var(--border)}
+.race b{min-width:120px;font-variant-numeric:tabular-nums}
+.highlight,.winner{background:var(--soft);color:var(--accent);font-weight:700}
+.matchgrid{display:grid;gap:0 16px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
+.side{padding:6px 8px;border-radius:6px;gap:4px}.score{min-width:25px;text-align:center}
+.score sup{font-size:10px;margin-left:2px}

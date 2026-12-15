@@ -1,0 +1,64 @@
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone, time
+from . import config_manager as cm
+
+TZ = timezone(timedelta(hours=8), 'Asia/Shanghai')
+
+
+def now():
+    return datetime.now(TZ)
+
+
+def stamp(value):
+    dt = datetime.fromisoformat(value) if isinstance(value, str) else value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=TZ)
+    return int(dt.timestamp())
+
+
+def midnight(day):
+    return stamp(datetime.combine(day, time.min, TZ))
+
+
+@contextmanager
+def db():
+    conn = sqlite3.connect(cm.DATA / 'workspace.db', timeout=12)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def rows(sql, params=()):
+    with db() as conn:
+        return [dict(r) for r in conn.execute(sql, params)]
+
+
+def init():
+    (cm.DATA / 'diary').mkdir(parents=True, exist_ok=True)
+    cm.config()
+    cm.aliases()
+    with db() as c:
+        c.executescript("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS ddl(
+          id TEXT PRIMARY KEY, course TEXT, title TEXT, due INTEGER, url TEXT,
+          submitted INTEGER, local TEXT DEFAULT '', source TEXT);
+        CREATE TABLE IF NOT EXISTS schedule(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, start INTEGER, end INTEGER,
+          category TEXT, reminder INTEGER, done INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS notes(day TEXT PRIMARY KEY, body TEXT);
+        CREATE TABLE IF NOT EXISTS f1(
+          id TEXT PRIMARY KEY, season INTEGER, race TEXT, session TEXT, start INTEGER);
+        CREATE TABLE IF NOT EXISTS tennis_matches(
+          match_id TEXT PRIMARY KEY, tour TEXT, tournament_name TEXT, tier TEXT,
+          draw TEXT, is_qualifying INTEGER, round TEXT, p1_name TEXT, p1_seed TEXT,
+          p2_name TEXT, p2_seed TEXT, start_timestamp INTEGER, status TEXT,
+          winner_side INTEGER, set_scores TEXT, search_text TEXT, rank_round INTEGER);
+        CREATE INDEX IF NOT EXISTS tennis_start ON tennis_matches(start_timestamp);
+        CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, sent INTEGER);
+        CREATE TABLE IF NOT EXISTS sync(source TEXT PRIMARY KEY, at INTEGER, info TEXT, ok INTEGER);
+        """)

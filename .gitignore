@@ -1,0 +1,17 @@
+# Local workspace and private settings
+data/
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Python and build caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+*.spec

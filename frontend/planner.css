@@ -1,0 +1,21 @@
+.wrap{flex-wrap:wrap}.empty{text-align:center;color:var(--muted);padding:54px 16px}
+.empty svg{width:34px;height:34px;margin-bottom:12px;color:var(--accent)}
+.empty h3{color:var(--ink);margin-bottom:5px}
+.clickable{cursor:pointer}.red{color:#be3d38}
+.done{text-decoration:line-through;color:var(--muted)}
+.planning{display:grid;grid-template-columns:minmax(0,2fr) minmax(230px,1fr);gap:18px;align-items:start}
+.week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:4px}
+.week button{border-color:transparent;position:relative;min-height:43px}
+.week i{position:absolute;bottom:0;right:2px;background:var(--accent);color:white;border-radius:8px;font:11px/15px Arial;min-width:15px}
+.week .current{border-color:var(--accent);color:var(--accent)}
+.out{opacity:.35}
+.overlay{position:fixed;inset:0;z-index:5;background:#10242955;display:grid;place-items:center}
+.overlay section{width:min(550px,95vw);max-height:92vh;overflow:auto}
+label select{display:block;width:100%;margin-top:5px;font-size:14px}
+textarea.paper{border:0;outline:none;line-height:1.95;padding:10px 0}
+.editor{overflow:auto;overflow-wrap:anywhere;height:calc(100vh - 255px);resize:none;min-height:300px}
+article p{color:var(--ink);font-size:15px;margin:10px 0}
+article h2{display:block;margin:12px 0}
+article blockquote{border-left:3px solid var(--accent);margin:1em 0;padding-left:12px}
+article pre,article code{background:var(--soft);padding:4px;white-space:pre-wrap}
+article td,article th{border:1px solid var(--border);padding:4px}
