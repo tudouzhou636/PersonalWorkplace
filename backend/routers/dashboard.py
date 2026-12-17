@@ -7,7 +7,7 @@ from ..fetchers.tennis import follows
 router = APIRouter()
 
 
-def events(start,end,follow_only=True,include_done=False):
+def events(start,end,follow_only=True,include_done=False,include_sports=True):
     result = []
     def push(kind,key,title,at,until,detail='',done=False,advance=None):
         result.append(dict(kind=kind,id=key,title=title,start=at,end=until,
@@ -19,6 +19,8 @@ def events(start,end,follow_only=True,include_done=False):
     for r in rows("SELECT * FROM ddl WHERE source=? AND local='' AND submitted=0 AND due>=? AND due<?",
                   (cfg.canvas_url,start,end)):
         push('ddl',r['id'],r['title'],r['due'],r['due'],r['course'],advance=cfg.ddl_minutes)
+    if not include_sports:
+        return sorted(result,key=lambda e:e['start'])
     for r in rows('SELECT * FROM f1 WHERE start>=? AND start<?',(start,end)):
         push('f1',r['id'],r['race'],r['start'],r['start']+(7200 if r['session']=='正赛' else 3600),
              r['session'],advance=cfg.sport_minutes)
@@ -37,7 +39,7 @@ def home():
     current = now()
     t = stamp(current)
     day = midnight(current.date())
-    items = events(day,day+7*86400,include_done=True)
+    items = events(day,day+7*86400,include_done=True,include_sports=False)
     pending = rows("SELECT * FROM ddl WHERE source=? AND submitted=0 AND local='' AND due>=? ORDER BY due LIMIT 1",
                    (cm.config().canvas_url,t))
     tasks = [e for e in items if e['kind'] in ('schedule','ddl') and e['start']<day+86400]

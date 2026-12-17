@@ -1,7 +1,10 @@
 import httpx
+from threading import Lock
 from urllib.parse import urljoin, urlsplit
 from ..database import db, stamp
 from ..config_manager import config
+
+write_lock = Lock()
 
 
 def pages(client, url, params):
@@ -18,6 +21,12 @@ def pages(client, url, params):
 
 
 def sync():
+    # Keep a snapshot taken before a submission from overwriting its receipt.
+    with write_lock:
+        return _sync()
+
+
+def _sync():
     cfg = config()
     if not cfg.canvas_token:
         return '未配置访问令牌'

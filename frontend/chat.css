@@ -1,0 +1,66 @@
+.heroAsk{position:relative;display:flex;gap:10px;align-items:center}
+.heroAsk .command{width:auto;max-width:none;flex:1;min-width:0}
+.heroAsk>button{background:#114d49cf;color:white;border:1px solid #dffcf04a;min-height:46px}
+.heroAsk>button:hover{background:#0c6659}
+.chatShell{width:min(1120px,95vw);height:min(850px,93vh);padding:0;border:0;border-radius:20px;color:var(--ink);box-shadow:0 20px 80px #10323644;overflow:hidden}
+.chatShell::backdrop{background:#132c3766}
+.chatGrid{height:100%;display:grid;grid-template-columns:225px minmax(0,1fr)}
+.threads,.chatMain{display:flex;flex-direction:column;min-height:0;min-width:0}
+.threads{padding:20px 14px;background:#f1f6f5;border-right:1px solid var(--border);gap:14px}
+.threads>small{font-size:12px;padding:8px}
+.threadList{flex:1;overflow:auto}
+.threadList button{display:flex;border:0;width:100%;background:transparent;gap:9px;justify-content:flex-start;text-align:left;margin:3px 0;color:#365256;padding:11px}
+.threadList button:hover{background:#e8efee}
+.threadList .active{color:var(--accent);background:#d9eee7}
+.threadList span,.chatHead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.threadList svg{width:16px;flex:none}
+.chatHead.line{padding:13px 24px;margin:0;border-bottom:1px solid var(--border);gap:4px}
+.chatHead b{font-size:16px}
+.chatHead button{border:none;color:var(--muted);padding:8px}
+.chatFeed{flex:1;min-height:0;overflow:auto;padding:24px clamp(18px,3vw,42px);scrollbar-width:thin;overflow-wrap:anywhere}
+.hello{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;gap:10px}
+.hello h2{margin:2px;font-size:21px}
+.hello p{margin-bottom:12px}
+.hello button{min-width:315px;justify-content:flex-start;gap:14px;padding:12px 18px}
+.hello svg,.assistantLine svg{color:var(--accent)}
+.spark{padding:12px;border-radius:16px;background:var(--soft);height:52px}
+.spark svg{width:28px;height:28px}
+.me{background:#e1f2ec;max-width:83%;border-radius:16px 16px 4px 16px;margin:0 0 20px auto;padding:11px 16px;white-space:pre-wrap;width:fit-content}
+.assistantLine{color:var(--accent);font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.assistantLine small{font-size:12px;font-weight:400}
+.bot{margin:0 0 26px 27px;line-height:1.85}
+.plainChat{white-space:pre-wrap;max-height:360px;overflow:auto}
+.bot article h2{font-size:17px}
+.bot article h1{font-size:19px}
+.bot article p{font-size:14px}
+.bot details{margin:10px 0;background:#f7f9f9;padding:8px 14px;border-radius:9px}
+.bot summary{cursor:pointer;color:var(--muted)}
+.chatRefs{margin:10px 0;border:1px solid var(--border);border-radius:12px;max-height:330px;overflow:auto}
+.chatRefs .line{margin:0;padding:5px 12px;border-bottom:1px solid #edf1f2}
+.chatRefs .line:last-child{border:0}
+.chatRefs button,.tools button,.chatFailure button,.proposal button,.toolBox button{font-size:13px;padding:6px 10px}
+.chatRefs .refLink{display:block;text-align:left;border:0;white-space:normal}
+.refLink small{font-size:12px;color:var(--accent);margin-right:10px}
+.refLink span{display:block;color:var(--muted);white-space:pre-wrap}
+.explain{border:0;color:var(--accent);font-size:13px;background:var(--soft)}
+.proposal{margin:12px 0;padding:10px 16px;border:1px solid var(--border);border-radius:12px}
+.proposal label{display:flex;align-items:center;gap:10px;padding:9px 0;margin:0;border-bottom:1px solid var(--border)}
+.proposal small{display:block;font-size:12px}
+.proposal b{color:var(--ink)}
+.chatFoot{padding:12px 24px 16px;border-top:1px solid var(--border)}
+.chatFoot p{font-size:12px}
+.tools label,.toolBox label{margin:0;font-size:12px;white-space:nowrap}
+.chatInput{border:1px solid #bfd5d0;border-radius:14px;padding:8px 10px}
+.chatInput:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #e9f7f2}
+.chatInput textarea{border:none;outline:none;padding:3px 6px;resize:none;margin:0}
+.chatInput button{padding:9px}
+.toolBox{background:#f4f8f7;padding:12px;border-radius:12px;margin-bottom:6px;max-height:35vh;overflow:auto}
+.toolBox select{width:100%}
+.toolBox .line{margin:7px 0 0}
+.toolBox .line input[type=number]{max-width:80px}
+.toolBox span{white-space:nowrap}
+.planGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.planGrid label input{padding:6px 4px;font-size:13px}
+.thinking{letter-spacing:3px;animation:pulse 1s alternate infinite}
+@keyframes pulse{to{opacity:.25}}
+@media(max-width:1030px){.chatGrid{grid-template-columns:180px minmax(0,1fr)}.planGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.chatFoot{padding:9px 14px}.heroAsk>button{padding-inline:7px}}

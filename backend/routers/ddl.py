@@ -1,12 +1,23 @@
 import webbrowser
 from typing import Literal
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Form, File, UploadFile
 from ..config_manager import config
 from ..database import db,rows
-from ..fetchers import canvas
+from ..fetchers import canvas, submissions
+from ..scheduler import run_source
 
 router = APIRouter()
+
+
+@router.get('/ddl/submission')
+def submission(id: str):
+    return submissions.handle(id)
+
+
+@router.post('/ddl/submit')
+def submit(id: str = Form(), version: str = Form(), files: list[UploadFile] = File()):
+    return submissions.handle(id,version,files)
 
 
 @router.get('/ddl')
@@ -36,7 +47,7 @@ def change(item: Action):
 
 @router.post('/ddl/sync')
 def sync():
-    try:
-        return canvas.sync()
-    except Exception:
-        raise HTTPException(502,'Canvas 同步失败，请检查访问令牌、网络与课程权限')
+    ok,msg = run_source(('Canvas',canvas.sync))
+    if not ok:
+        raise HTTPException(502,msg)
+    return msg

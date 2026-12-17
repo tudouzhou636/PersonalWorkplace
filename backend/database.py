@@ -61,4 +61,10 @@ def init():
         CREATE INDEX IF NOT EXISTS tennis_start ON tennis_matches(start_timestamp);
         CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, sent INTEGER);
         CREATE TABLE IF NOT EXISTS sync(source TEXT PRIMARY KEY, at INTEGER, info TEXT, ok INTEGER);
+        CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,title TEXT,updated INTEGER);
+        CREATE TABLE IF NOT EXISTS turns(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT NOT NULL, question TEXT,
+          answer TEXT, payload TEXT, created INTEGER);
+        CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat,id);
+        CREATE TABLE IF NOT EXISTS study_blocks(event_id INTEGER PRIMARY KEY,assignment TEXT);
         """)

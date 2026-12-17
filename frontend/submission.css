@@ -1,0 +1,21 @@
+.assignment .grow{min-width:125px}
+.assignment{flex-wrap:wrap}
+.submitBox{padding:26px;border:0;border-radius:18px;color:var(--ink);width:min(550px,94vw);max-height:90vh;overflow-y:auto;box-shadow:0 22px 80px #112c3338;overflow-wrap:anywhere}
+.submitBox::backdrop{background:#0c222962}
+.submitBox h2{margin:0;font-size:20px}
+.submitBox .line>button[title]{padding:6px;border:0;color:var(--muted)}
+.submitTarget{background:#f3f6f7;border-radius:12px;margin:16px 0;padding:15px 18px}
+.submitTarget h3{font-size:17px;margin:3px 0}
+.fileSelect{position:relative;border:1px dashed #75b5a8;border-radius:12px;background:#f4fbf9;padding:22px 15px;display:flex;align-items:center;flex-direction:column;gap:5px;font-size:15px;font-weight:600;color:var(--accent);cursor:pointer}
+.fileSelect:hover,.fileSelect:focus-within{background:#e4f6ef;outline:2px solid #88cbbd}
+.fileSelect small{font-weight:400}
+.fileSelect input[type=file]{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.chosenFiles{margin:16px 0;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.chosenFiles>.line{gap:8px}
+.chosenFiles svg{color:var(--accent)}
+.submitActions.line{margin:24px 0 0}
+.submitActions .webLink{color:var(--accent);padding-left:0;border:none}
+.submitActions button:disabled{cursor:default}
+.notice,.receipt{padding:10px 14px;margin:10px 0;border-radius:8px;background:#fff4df;color:#92590b}
+.notice.red{background:#ffefee;color:#b23a32}
+.receipt{color:var(--accent);background:var(--soft)}

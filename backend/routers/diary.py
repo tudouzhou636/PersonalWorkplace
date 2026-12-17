@@ -7,7 +7,7 @@ from .. import config_manager as cm
 from ..database import rows, db
 
 router = APIRouter()
-md = MarkdownIt('commonmark',{'html':False,'breaks':True}).enable('table')
+md = MarkdownIt('commonmark',{'html':False,'breaks':True}).enable(['table','strikethrough'])
 md.renderer.rules['link_open'] = lambda *args: '<span>'
 md.renderer.rules['link_close'] = lambda *args: '</span>'
 md.renderer.rules['image'] = lambda tokens,idx,*args: '[图片]'
@@ -32,7 +32,7 @@ def read(day: date):
     with cm.LOCK:
         path = file(day)
         raw = path.read_bytes() if path.exists() else b''
-        return dict(body=raw.decode('utf-8-sig'),version=sha256(raw).hexdigest())
+        return dict(body=raw.decode('utf-8-sig').replace('\r\n','\n'),version=sha256(raw).hexdigest())
 
 
 @router.put('/diary/{day}')
@@ -40,7 +40,7 @@ def save(day: date, text: Text):
     with cm.LOCK:
         if read(day)['version'] != text.version:
             raise HTTPException(409,'文件已在外部修改，请复制当前内容后重新载入')
-        cm.atomic(file(day),text.body)
+        cm.atomic(file(day),text.body.replace('\r\n','\n'))
         return read(day)
 
 

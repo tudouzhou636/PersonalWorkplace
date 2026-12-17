@@ -1,0 +1,123 @@
+"""Deterministic, deadline-first study planning, independent of the model."""
+from datetime import date, datetime, timedelta, time
+from fastapi import HTTPException
+from pydantic import BaseModel,Field,model_validator
+from ..config_manager import config
+from ..database import rows, stamp, now, midnight, TZ
+
+
+class Study(BaseModel):
+    first_day:date|None=None
+    days:int=Field(14,ge=1,le=60)
+    start_at:time=time(9)
+    stop_at:time=time(22)
+    minutes:int=Field(120,ge=15,le=1440)
+    block:int=Field(45,ge=15,le=180)
+    daily:int=Field(180,ge=15,le=720)
+    weekends:bool=True
+    keyword:str=''
+    exclude:list[date]=[]
+    workload:dict[str,int]={}
+
+    @model_validator(mode='after')
+    def check(self):
+        if self.start_at>=self.stop_at or self.start_at.tzinfo or self.stop_at.tzinfo:
+            raise ValueError('请检查学习时间范围')
+        if any(not 15<=v<=1440 for v in self.workload.values()):
+            raise ValueError('单项学习时间应为 15 至 1440 分钟')
+        return self
+
+
+def fmt(t):
+    return datetime.fromtimestamp(t,TZ).strftime('%Y-%m-%d %H:%M')
+
+
+def draft(s:Study):
+    current=now()
+    start=max(current.date(),s.first_day or current.date())
+    until=start+timedelta(days=s.days)
+    ts=stamp(current)
+    tasks=rows("""SELECT * FROM ddl WHERE source=? AND submitted=0 AND local=''
+                ORDER BY due IS NULL,due,title""",(config().canvas_url,))
+    tasks=[t for t in tasks if s.keyword.casefold() in (t['course']+' '+t['title']).casefold()]
+    items=[t for t in tasks if t['due'] and t['due']>ts]
+    past=sum(bool(t['due'] and t['due']<=ts) for t in tasks)
+    missing=sum(t['due'] is None for t in tasks)
+    busy=rows("""SELECT s.start,s.end,b.assignment FROM schedule s LEFT JOIN study_blocks b ON s.id=b.event_id
+                 WHERE s.end>? AND s.start<? ORDER BY s.start""",(midnight(start),midnight(until)))
+    slots=[]
+    for i in range(s.days):
+        d=start+timedelta(days=i)
+        if d in s.exclude or (not s.weekends and d.weekday()>=5):
+            continue
+        begin=max(stamp(datetime.combine(d,s.start_at,TZ)),((ts+599)//300)*300)
+        end=stamp(datetime.combine(d,s.stop_at,TZ))
+        used=sum(max(0,min(e['end'],midnight(d)+86400)-max(e['start'],midnight(d)))//60 for e in busy if e['assignment'])
+        free=[]
+        for e in busy:
+            if e['end']+600<=begin or e['start']-600>=end:
+                continue
+            if e['start']-600>begin:
+                free.append([begin,e['start']-600])
+            begin=max(begin,e['end']+600)
+        if begin<end:
+            free.append([begin,end])
+        slots.append([free,max(0,s.daily-used)])
+    plan=[]
+    notes=[]
+    for t in items:
+        estimate=next((v for k,v in s.workload.items() if k and k.casefold() in t['title'].casefold()),s.minutes)
+        assigned=sum((e['end']-e['start'])//60 for e in busy if e['assignment']==t['id'] and e['end']>ts)
+        left=max(0,estimate-assigned)
+        cutoff=t['due']-1800
+        for day in slots:
+            if not left or len(plan)>=60:
+                break
+            for span in day[0]:
+                while left and len(plan)<60:
+                    capacity=min(day[1],s.block,(min(span[1],cutoff)-span[0])//60)
+                    if capacity<min(15,left):
+                        break
+                    length=min(capacity,left)
+                    if 0<left-length<15 and length>=30:
+                        length=left-15
+                    a,b=span[0],span[0]+length*60
+                    plan.append(dict(title=('学习 · '+t['title'])[:250],start=a,end=b,
+                                     category='学习',reminder=15,assignment=t['id'],due=t['due'],course=t['course']))
+                    span[0]=b+600
+                    day[1]-=length
+                    left-=length
+        if left:
+            notes.append(f"「{t['title']}」还差 {left} 分钟，可延长计划或调整每日上限。")
+    plan.sort(key=lambda e:e['start'])
+    total=sum((e['end']-e['start'])//60 for e in plan)
+    lines=[f'{start} 至 {until-timedelta(days=1)} · 建议 {len(plan)} 个学习时段，共 {total} 分钟。',
+           f"按截止时间排序，{s.start_at:%H:%M}–{s.stop_at:%H:%M}，每项默认 {s.minutes} 分钟，每天最多 {s.daily} 分钟。已避开日程，预留 10 分钟间隔，最晚提前 30 分钟结束。"]
+    if not items:
+        lines.append('没有匹配的未到期作业。可先同步 Canvas，或调整课程关键词。')
+    elif not plan and not notes:
+        lines.append('已有学习日程覆盖预计用时。')
+    if past or missing:
+        lines.append(f'未排入 {past} 项已过期、{missing} 项无截止时间的作业。')
+    return dict(text='\n'.join(lines+notes[:8]),plan=plan,settings=s.model_dump(mode='json'),
+                refs=[dict(kind='ddl',key=t['id'],title=t['title'],detail=t['course']+' · 截止 '+fmt(t['due'])) for t in items[:12]])
+
+
+def insert_checked(c,items):
+    cfg=config()
+    t=stamp(now())
+    for e in items:
+        if e['start']<=t:
+            raise HTTPException(409,'部分时段已经过去，请重新生成建议')
+        if e.get('assignment'):
+            task=c.execute("SELECT due FROM ddl WHERE id=? AND source=? AND submitted=0 AND local=''",
+                           (e['assignment'],cfg.canvas_url)).fetchone()
+            if not task or task['due']!=e['due'] or e['end']>task['due']-1800:
+                raise HTTPException(409,'作业状态或截止时间已变化，请重新规划')
+        gap=600 if e.get('assignment') else 0
+        if c.execute('SELECT 1 FROM schedule WHERE start<? AND end>?',(e['end']+gap,e['start']-gap)).fetchone():
+            raise HTTPException(409,'该时段已有日程或间隔不足。没有写入，请重新规划或取消勾选冲突项。')
+        event_id=c.execute('INSERT INTO schedule(title,start,end,category,reminder) VALUES(?,?,?,?,?)',
+                           (e['title'],e['start'],e['end'],e['category'],e['reminder'])).lastrowid
+        if e.get('assignment'):
+            c.execute('INSERT INTO study_blocks VALUES(?,?)',(event_id,e['assignment']))

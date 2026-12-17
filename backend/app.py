@@ -7,6 +7,9 @@ from . import config_manager as cm, database
 from .routers import settings, schedule, diary, ddl, sports
 from .fetchers import tennis
 from .routers import dashboard, agent
+from .routers import materials, office, chat
+import mimetypes
+mimetypes.add_type('text/javascript','.mjs')
 from . import scheduler
 
 settings.on_alias_change.append(tennis.reindex)
@@ -25,7 +28,7 @@ async def local_only(req: Request, call_next):
     res = await call_next(req)
     res.headers['X-Frame-Options'] = 'DENY'
     res.headers['Cache-Control'] = 'no-store'
-    res.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+    res.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'"
     return res
 
 
@@ -40,7 +43,7 @@ def index():
     return HTMLResponse((cm.ASSETS/'index.html').read_text('utf8').replace('SESSION_KEY',secret))
 
 
-for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler):
+for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat):
     app.include_router(mod.router, prefix='/api')
 app.mount('/ui', StaticFiles(directory=cm.ASSETS), name='ui')
 

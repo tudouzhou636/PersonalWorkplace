@@ -20,17 +20,42 @@ def run():
     from backend.app import create
 
     test = '--self-test' in sys.argv
+    once = '--sync-once' in sys.argv
     import ctypes
     mutex_name = 'Local\\PersonalWorkspace-' + hashlib.sha256(str(cm.DATA).lower().encode()).hexdigest()
     create_mutex = ctypes.windll.kernel32.CreateMutexW
     create_mutex.restype = ctypes.c_void_p
     mutex = create_mutex(None,False,mutex_name)
     if mutex and ctypes.windll.kernel32.GetLastError()==183:
+        if test or once:
+            sys.exit(2)
         if not test:
             ctypes.windll.user32.MessageBoxW(None,'此目录的工作台已启动，请从系统托盘打开。',TITLE,64)
         return
     app = create()
+    # Multipart buffers may spill to disk. Keep temporary files beside the database.
+    import tempfile
+    (cm.DATA/'temp').mkdir(exist_ok=True)
+    tempfile.tempdir = str(cm.DATA/'temp')
     logging.basicConfig(filename=cm.DATA/'workspace.log',encoding='utf8',level=logging.WARNING)
+    if test:
+        import httpx
+        import ssl
+        from pypdf import PdfReader
+        from backend.agent.study import draft,Study
+        if not callable(PdfReader) or 'plan' not in draft(Study()):
+            raise RuntimeError('Study planner self-test failed')
+        from backend.routers.office import export_doc,docx_text
+        if docx_text(export_doc('# 工作台'))!='工作台':
+            raise RuntimeError('DOCX round-trip failed')
+        context = httpx.create_ssl_context()
+        if context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname:
+            raise RuntimeError('HTTPS certificate verification unavailable')
+    if once:
+        result = scheduler.sync_all()
+        if result['busy'] or not all(row['ok'] for row in result['sync']):
+            sys.exit(3)
+        return
     host = '127.0.0.1'
     sock = socket.socket()
     sock.bind((host,0))
@@ -86,9 +111,18 @@ def run():
 
     def check():
         try:
+            from backend.app import secret
+            # An invalid local assignment ID exercises multipart parsing without a Canvas request.
+            probe = httpx.post(f'http://{host}:{port}/api/ddl/submit', trust_env=False,
+                               headers={'x-workspace':secret}, data={'id':'self-test','version':'self-test'},
+                               files={'files':('probe.txt',b'local test')})
+            if probe.status_code not in (400,404):
+                raise RuntimeError('Multipart parser self-test failed')
             window.events.loaded.wait(15)
             for _ in range(30):
-                if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台')"):
+                if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台') && !document.querySelector('.timeline .tennis,.timeline .f1') && !!app.component('SubmissionDialog')"):
+                    if not window.evaluate_js("!!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !!document.querySelector('.heroAsk')"):
+                        break
                     window.destroy()
                     if window.events.closed.is_set() or len(jobs.get_jobs())!=2:
                         break
@@ -112,7 +146,7 @@ def run():
     if test:
         if not passed.is_set():
             raise RuntimeError('WebView2 / tray self-test failed')
-        (cm.DATA/'self-test.txt').write_text(f'OK WebView2 + tray close + FastAPI + APScheduler\n{cm.DATA}',encoding='utf8')
+        (cm.DATA/'self-test.txt').write_text(f'OK HTTPS + WebView2 + tray close + FastAPI + APScheduler + multipart + submission dialog + assignment details + document editor + DOCX + chat + PDF + study planner\n{cm.DATA}',encoding='utf8')
 
 
 if __name__ == '__main__':
@@ -127,7 +161,7 @@ if __name__ == '__main__':
             (root/'data'/'startup-error.log').write_text(error,encoding='utf8')
         except OSError:
             pass
-        if '--self-test' not in sys.argv:
+        if '--self-test' not in sys.argv and '--sync-once' not in sys.argv:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None,'请检查目录写权限和 WebView2 运行时。\n'+error[-600:],TITLE,16)
         sys.exit(1)

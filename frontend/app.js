@@ -9,8 +9,10 @@ function say(message){
   timeout=setTimeout(()=>toast.value='',4600)
 }
 async function api(path,method='GET',body){
-  const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',
-    'X-Workspace':document.querySelector('meta[name=session]').content},body:JSON.stringify(body)})
+  const multipart=body instanceof FormData
+  const headers={'X-Workspace':document.querySelector('meta[name=session]').content}
+  if(!multipart)headers['Content-Type']='application/json'
+  const r=await fetch('/api/'+path,{method,headers,body:multipart?body:JSON.stringify(body)})
   if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||'操作失败，请检查本地服务')
   return r.json()
 }

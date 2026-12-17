@@ -16,20 +16,24 @@ app.component('Assignments',{setup(){
   async function act(id,action){await api('ddl','POST',{id,action});if(action!=='open')await refresh()}
   const state=a=>a.submitted?'已提交':a.local==='ignore'?'已忽略':a.local?'本地完成':'待提交'
   const visible=computed(()=>list.value.filter(a=>filter.value==='全部'||state(a)===filter.value))
-  onMounted(()=>refresh())
-  return {visible,act,filter,state,refresh,display,busy,countdown,clock}
+  const upload=ref(null),detail=ref(null)
+  onMounted(async()=>{await refresh();if(jump.value)detail.value=list.value.find(a=>a.id===jump.value)})
+  return {visible,act,filter,state,refresh,display,busy,countdown,clock,upload,detail}
 },template:`
 <div class="line wrap"><button v-for="s in ['待提交','已提交','本地完成','已忽略','全部']" :class="{active:s===filter}" @click="filter=s">{{s}}</button>
 <div class="grow"></div><button :disabled="busy" @click="refresh(true)"><ico n="RefreshCw"/>同步作业</button></div>
 <section v-if="!visible.length" class="empty"><ico n="GraduationCap"/><h3>暂无{{filter==='全部'?'':filter}}作业</h3>在工作台设置中填写 Canvas 令牌后同步。</section>
-<section v-for="a in visible" class="line clickable" @click="act(a.id,'open')">
-<div class="grow"><p>{{a.course}} · {{state(a)}}</p><h3>{{a.title}} ↗</h3>{{a.due?display(a.due):''}}</div>
+<section v-for="a in visible" :key="a.id" class="line clickable assignment" @click="detail=a">
+<div class="grow"><p>{{a.course}} · {{state(a)}}</p><h3>{{a.title}}</h3>{{a.due?display(a.due):''}} <button class="detailsLink" @click.stop="detail=a">查看详情 ›</button></div>
 <b :class="{red:a.due&&a.due*1000-clock<86400000&&state(a)==='待提交'}">{{countdown(a.due)}}</b>
 <template v-if="!a.submitted"><button v-if="a.local" @click.stop="act(a.id,'')">恢复</button>
-<template v-else><button @click.stop="act(a.id,'done')">本地完成</button><button @click.stop="act(a.id,'ignore')">忽略</button></template></template></section>`})
+<template v-else><button @click.stop="act(a.id,'done')">本地完成</button><button @click.stop="act(a.id,'ignore')">忽略</button></template></template>
+<button :class="{primary:!a.submitted}" :disabled="busy" @click.stop="upload=a"><ico n="Upload"/>{{a.submitted?'重新提交':'提交文件'}}</button></section>
+<assignment-details v-if="detail" :assignment="detail" @close="detail=null" @open="act(detail.id,'open')" @submit="upload=detail;detail=null"></assignment-details>
+<submission-dialog v-if="upload" :assignment="upload" @close="upload=null" @open="act(upload.id,'open')" @success="refresh()"></submission-dialog>`})
 
 function notebook(type){
-  const date=ref(today.value), text=ref(''), status=ref('读取中'), ready=ref(false)
+  const date=ref(jump.value?.date||today.value), text=ref(''), status=ref('读取中'), ready=ref(false)
   let version='',timer,chain=Promise.resolve(),saved=''
   async function load(d){
     ready.value=false
@@ -63,7 +67,10 @@ function notebook(type){
   function reload(){if(confirm('放弃未保存修改，重新读取文件？')){clearTimeout(timer);return load(date.value)}}
   onMounted(()=>{flush=save;return load(date.value)})
   onUnmounted(()=>{clearTimeout(timer);flush=null})
-  return {date,text,status,ready,dirty,select,save,reload}
+  function replace(item){
+    clearTimeout(timer);text.value=saved=item.body;version=item.version;status.value='已保存'
+  }
+  return {date,text,status,ready,dirty,select,save,reload,replace,version:()=>version}
 }
 function encodeEvent(e){
   return {...e,start:local(e.start*1000),end:local(e.end*1000),done:!!e.done}
@@ -96,7 +103,7 @@ app.component('Planner',{setup(){
     if(!confirm('删除这条日程？'))return
     await api('schedule/'+draft.value.id,'DELETE');draft.value=null;await fetchEvents()
   }
-  onMounted(async()=>{await fetchEvents();if(jump.value==='add')edit();else if(jump.value)edit(events.value.find(e=>e.id===jump.value))})
+  onMounted(async()=>{await fetchEvents();if(jump.value==='add')edit();else if(typeof jump.value==='number'){const found=events.value.find(e=>e.id===jump.value);if(found)edit(found);else say('日程已删除')}})
   return {...book,days,month,move,calendar,today,onDay,shown,edit,draft,commit,remove,display,encodeEvent}
 },template:`
 <div class="line wrap"><button :class="{active:calendar}" @click="calendar=true">月历</button><button :class="{active:!calendar}" @click="calendar=false">列表</button>
@@ -146,13 +153,24 @@ app.component('Journal',{setup(){
     const n=await api('agent/import','POST',{tasks:tasks.value.filter(t=>t.checked)})
     say('已导入 '+n+' 项日程，重复项已跳过');tasks.value=[]
   }
-  return {...book,preview,today,extract,tasks,busy,importTasks}
+  const rich=ref(true),office=ref(false),generation=ref(0)
+  function edit(value){book.text.value=value;book.dirty()}
+  async function showOffice(){await book.save();office.value=true}
+  function loaded(item){book.replace(item);generation.value++;office.value=false;tasks.value=[]}
+  async function toggle(value){await book.save();rich.value=value}
+  return {...book,preview,today,extract,tasks,busy,importTasks,rich,office,generation,edit,showOffice,loaded,toggle}
 },template:`
 <div class="line"><div><input type="date" :value="date" @change="$event.target.value?select($event.target.value):null"></div><button @click="select(today)">今天</button>
 <div class="grow"></div><small>{{status}}</small><button @click="reload" title="从文件重新载入"><ico n="RefreshCw"/></button><button @click="save">保存</button></div>
-<div class="line"><button class="primary" :disabled="busy||!text.trim()" @click="extract"><ico n="Sparkles"/>{{busy?'提取中…':'AI 整理日记'}}</button><small>点击后将本篇日记发送至设置中的模型服务</small></div>
+<div class="line wrap"><button :class="{active:rich}" @click="toggle(true)"><ico n="FileText"/>文档</button>
+<button :class="{active:!rich}" @click="toggle(false)">Markdown</button>
+<button :disabled="!ready" @click="showOffice"><ico n="FilePenLine"/>Word / WPS</button><div class="grow"></div>
+<button class="primary" :disabled="busy||!text.trim()" @click="extract"><ico n="Sparkles"/>{{busy?'提取中…':'AI 整理日记'}}</button></div>
+<p class="journalTip">{{text.length}} 字符 · AI 整理会将本篇日记发给已配置的模型</p>
+<office-dialog v-if="office" :day="date" :version="version()" @loaded="loaded" @close="office=false"></office-dialog>
 <section v-if="tasks.length"><h2>确认待办</h2>
 <div class="line" v-for="t in tasks"><input type="checkbox" v-model="t.checked"><input v-model="t.title"><input type="datetime-local" v-model="t.start"><input type="datetime-local" v-model="t.end"></div>
 <button @click="importTasks">导入选中日程</button></section>
-<div class="two"><section><h2>Markdown</h2><textarea class="paper editor" :disabled="!ready" placeholder="# 今天" v-model="text" @input="dirty"></textarea></section>
+<template v-if="rich"><document-editor v-if="ready" :key="date+'-'+generation" :initial="text" @edit="edit"></document-editor></template>
+<div v-else class="two"><section><h2>Markdown</h2><textarea class="paper editor" :disabled="!ready" placeholder="# 今天" v-model="text" @input="dirty"></textarea></section>
 <section><h2>实时预览</h2><article class="editor" v-html="preview"></article></section></div>`})

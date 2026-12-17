@@ -1,7 +1,7 @@
 app.component('Home',{setup(){
   const data=ref({items:[],sync:[],todo:0,total:0}),selected=ref(''),filter=ref('')
-  const prompt=ref(''),reply=ref(''),busy=ref(false)
-  const labels={schedule:'日程',ddl:'学业',f1:'F1',tennis:'网球'}
+  const prompt=ref(''),chat=ref(null)
+  const labels={schedule:'日程',ddl:'学业'}
   const days=computed(()=>Array.from({length:7},(_,i)=>{
     const d=shift(today.value,i)
     return {d,label:i?'周'+'日一二三四五六'[weekday(d)]:'今天',items:data.value.items.filter(e=>
@@ -10,21 +10,17 @@ app.component('Home',{setup(){
   const visible=computed(()=>days.value.filter(day=>(!selected.value||day.d===selected.value)&&day.items.length))
   const greeting=computed(()=>{const h=+local().slice(11,13);return h<6?'夜深了':h<12?'早上好':h<18?'下午好':'晚上好'})
   async function load(){data.value=await api('dashboard')}
-  async function ask(){
-    if(!prompt.value.trim()||busy.value)return
-    busy.value=true
-    try{reply.value=(await api('agent','POST',{text:prompt.value})).message;prompt.value='';await load()}
-    finally{busy.value=false}
+  function ask(fresh=false){
+    chat.value.open(fresh,prompt.value.trim());prompt.value=''
   }
   function open(e){
-    if(e.kind==='ddl')return api('ddl','POST',{id:e.id,action:'open'})
+    if(e.kind==='ddl')return go('Assignments',e.id)
     if(e.kind==='schedule')return go('Planner',e.id)
-    return go('Sports',e.kind)
   }
   let interval
   onMounted(()=>{interval=setInterval(()=>load().catch(e=>say(e.message)),20000);return load()})
   onUnmounted(()=>clearInterval(interval))
-  return {data,days,selected,visible,filter,labels,ask,prompt,reply,busy,greeting,open,go,display,countdown,today}
+  return {data,days,selected,visible,filter,labels,ask,prompt,chat,load,greeting,open,go,display,countdown,today}
 },template:`
 <section class="hero">
 <svg viewBox="0 0 580 220" preserveAspectRatio="none" aria-hidden="true">
@@ -35,10 +31,11 @@ app.component('Home',{setup(){
 <path d="M316 63q8 -5 16 3q6 -10 14 -8M355 42q6 -2 10 3q5 -8 11 -5" fill="none" stroke="#d0ede6" stroke-width="2"/>
 </svg>
 <div class="welcome">{{greeting}}，今天有 {{data.todo}} 项待办</div>
-<form @submit.prevent="ask" class="command"><ico n="Sparkles"/><input v-model="prompt" placeholder="问问助手，或输入「下周三下午 3 点开组会」">
-<button class="primary" :disabled="busy||!prompt.trim()" title="发送">{{busy?'处理中':''}}<ico n="ArrowUp"/></button></form>
+<div class="heroAsk"><form @submit.prevent="ask()" class="command"><ico n="Sparkles"/><input v-model="prompt" maxlength="5000" placeholder="问问助手，例如「根据我的日程和 DDL 安排学习计划」">
+<button class="primary" title="发送"><ico n="ArrowUp"/></button></form>
+<button @click="ask()"><ico n="MessagesSquare"/>对话</button><button @click="ask(true)"><ico n="Plus"/>新对话</button></div>
 </section>
-<section v-if="reply" class="line"><span class="grow answer">{{reply}}</span><button @click="reply=''">关闭</button></section>
+<workspace-chat ref="chat" @changed="load"></workspace-chat>
 <div class="three summary">
 <section @click="go('Planner')"><p><ico n="ListChecks"/>今日待办</p><h2>{{data.todo}} <small>项</small></h2>
 <small>已完成 {{data.total-data.todo}} / {{data.total}}</small>

@@ -5,16 +5,22 @@ app.component('SettingsPage',{setup(){
     pairs.value=Object.entries(state.value.aliases)
     names.value=state.value.config.follows.join('，')
   }
-  async function save(){
+  async function save(checkCanvas=true){
+    const changed=state.value.config.canvas_token && state.value.config.canvas_token!=='••••••••'
     const config={...state.value.config,follows:names.value.split(/[,，\n、]/)}
     await load(await api('settings','PUT',{config,aliases:Object.fromEntries(pairs.value)}))
-    say('设置已保存')
+    if(checkCanvas && changed){
+      syncing.value=true
+      say('设置已保存，正在同步 Canvas…')
+      try{say(await api('ddl/sync','POST'))}
+      finally{syncing.value=false;state.value.sync=(await api('settings')).sync}
+    }else say('设置已保存')
   }
   const syncing=ref(false)
   async function sync(){
     syncing.value=true
     try{
-      await save()
+      await save(false)
       const result=await api('sync','POST')
       if(!result.busy)state.value.sync=result.sync
       say(result.busy?'后台正在同步，请稍后查看': '同步结束，请查看各项状态')
@@ -23,7 +29,7 @@ app.component('SettingsPage',{setup(){
   onMounted(()=>load())
   return {state,names,pairs,save,display,sync,syncing}
 },template:`
-<form v-if="state" @submit.prevent="save">
+<form v-if="state" @submit.prevent="!syncing && save()">
 <div class="line"><span class="muted grow">数据目录 · {{state.path}}</span><button class="primary"><ico n="Check"/>保存设置</button></div>
 <div class="two">
 <section><h2><ico n="GraduationCap"/>Canvas 学业</h2>
@@ -43,7 +49,7 @@ app.component('SettingsPage',{setup(){
 <label>比赛提前（分钟）<input type="number" min="0" max="1440" required v-model="state.config.sport_minutes"></label></div>
 </section>
 <section><h2><ico n="Star"/>关注球员</h2><label>中文或英文名，用逗号分隔<textarea v-model="names" rows="3" placeholder="辛纳，郑钦文"></textarea></label>
-<p>关注球员的比赛会进入首页时间轴。</p></section>
+<p>在体育中心查看「我的关注」，开启通知后可接收赛前提醒。</p></section>
 </div>
 <section><h2>球员别名 <button type="button" @click="pairs.unshift(['',''])">＋ 添加</button></h2>
 <div class="line" v-for="(pair,i) in pairs" :key="i"><input required v-model="pair[0]" placeholder="英文名"><input required v-model="pair[1]" placeholder="中文名"><button type="button" @click="pairs.splice(i,1)" title="删除"><ico n="Trash2"/></button></div></section>

@@ -1,0 +1,116 @@
+import json
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from backend import config_manager as cm
+from backend.app import create,secret
+from backend.database import db,now,midnight,rows
+from backend.routers import chat
+from backend.agent.library import search,Search,parse_file
+from backend.routers.office import export_doc,docx_text
+
+
+def seed():
+    cm.write('config.json',dict(llm_key='mock',canvas_token='mock'))
+    base=cm.config().canvas_url
+    start=midnight(now().date()+timedelta(days=1))
+    with db() as c:
+        for i,title in enumerate(['实验报告','课程设计']):
+            c.execute("INSERT INTO ddl VALUES(?,?,?,?,?,0,'',?)",(base+'/10/'+str(i+1),'数据结构',title,start+86400*(i+1),base,base))
+        c.execute("INSERT INTO schedule VALUES(1,'实验组会',?,?,'学业',15,0)",(start+36000,start+39600))
+        c.execute("INSERT INTO notes VALUES(?,?)",(str(now().date()),'实验记录 alpha'))
+    (cm.DATA/'diary'/f'{now().date()}.md').write_text('实验日记 private-test',encoding='utf8')
+
+
+def mock_call(name,**args):
+    return dict(tool_calls=[dict(function=dict(name=name,arguments=json.dumps(args)))])
+
+
+class ChatTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr,cm,'DATA',cm.DATA)
+        cm.DATA=Path(tmp.name)
+        self.c=TestClient(create(),headers={'x-workspace':secret})
+        seed()
+        self.path='/api/chat/'+self.c.post('/api/chat').json()['id']
+
+    def send(self,text='测试',**kw):
+        r=self.c.post(self.path,json=dict(text=text,**kw))
+        self.assertEqual(r.status_code,200,r.text)
+        return r.json()
+
+    def test_conversation_and_bound(self):
+        with patch.object(chat,'complete',return_value={'content':'回复'}) as model:
+            for i in range(10):
+                self.send('第'+str(i)+'次')
+            msgs=model.call_args.args[1]
+            self.assertEqual(len(msgs),18)
+            self.assertEqual(msgs[1]['content'],'第1次')
+            old=self.path
+            self.path='/api/chat/'+self.c.post('/api/chat').json()['id']
+            self.send('新会话')
+            self.assertEqual(len(model.call_args.args[1]),2)
+            self.assertEqual(len(self.c.get(old).json()['turns']),10)
+            self.c.delete(old)
+            self.assertEqual(self.c.get(old).status_code,404)
+        records=[dict(local=False,question='x'*2200,answer='y'*4000) for _ in range(10)]
+        self.assertLessEqual(sum(len(m['content']) for m in chat.history(records,False)),12000)
+
+    def test_retrieval_privacy(self):
+        with patch.object(chat,'complete',side_effect=[mock_call('search',keyword='实验'),{'content':'好'}]) as model:
+            results=self.send('搜实验')
+            self.assertEqual({x['kind'] for x in results['refs']},{'ddl','schedule','diary','notes'})
+            self.send('先这样')
+            self.assertNotIn('private-test',str(model.call_args_list))
+        with patch.object(chat,'complete',return_value=dict(content='摘要')) as model:
+            response=self.send('总结',mode='explain',share=True,options={'turn':results['id']})
+            self.assertIn('private-test',str(model.call_args_list))
+            self.assertEqual(response['answer'],'摘要')
+
+    def test_plan_and_conflicts(self):
+        day=now().date()+timedelta(days=1)
+        r=self.send(mode='study',options=dict(first_day=str(day),days=2,daily=180))
+        self.assertEqual(sum(e['end']-e['start'] for e in r['plan']),240*60)
+        self.assertEqual(len(rows('select * from schedule')),1)
+        occupied=rows('select * from schedule')[0]
+        for e in r['plan']:
+            self.assertLessEqual(e['end'],e['due']-1800)
+            self.assertTrue(e['end']<=occupied['start']-600 or e['start']>=occupied['end']+600)
+        url=self.path+'/'+str(r['id'])+'/confirm'
+        e=r['plan'][1]
+        with db() as c:
+            c.execute("INSERT INTO schedule VALUES(2,'插入',?,?,'个人',15,0)",(e['start'],e['end']))
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0,1])).status_code,409)
+        self.assertEqual(len(rows('select * from schedule')),2)
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,200)
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,409)
+        self.assertEqual(len(rows('select * from schedule')),3)
+
+    def test_deadlines(self):
+        with db() as c:
+            c.execute('UPDATE ddl SET due=?',(midnight(now().date()),))
+        r=self.send(mode='study')
+        self.assertFalse(r['plan'])
+        self.assertIn('2 项已过期',r['answer'])
+
+    def test_canvas_follow_up(self):
+        from backend.routers import materials
+        from fastapi.responses import Response
+        data=dict(title='实验报告',course='数据结构',html='<p>按要求完成</p>',due=None,extensions=['docx'],files=[dict(name='要求.docx',key='dummy')])
+        with patch.object(materials,'details',return_value=data),patch.object(materials,'material',return_value=Response('附件材料')):
+            one=self.send(mode='read',options={'keyword':'实验报告'})
+            self.assertIn('附件材料',one['answer'])
+            two=self.send(mode='read')
+            self.assertEqual(one['assignment'],two['assignment'])
+
+    def test_create_is_proposal(self):
+        with patch.object(chat,'complete',return_value=mock_call('event',title='开会',start='2030-01-02T10:00',end='2030-01-02T11:00')):
+            r=self.send('添加会议')
+        self.assertEqual(len(r['plan']),1)
+        self.assertEqual(len(rows('select * from schedule')),1)

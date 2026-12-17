@@ -1,6 +1,8 @@
 import logging
 import re
 import threading
+import traceback
+import httpx
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -15,6 +17,23 @@ lock = threading.Lock()
 sources = {'Canvas':canvas.sync,'F1':f1.sync,'网球':tennis.sync}
 
 
+def describe_error(name, exc):
+    if isinstance(exc, FileNotFoundError):
+        return '缺少本地运行文件，请检查程序版本和 HTTPS 证书资源'
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if name == 'Canvas' and status == 401:
+            return 'Canvas 拒绝了访问令牌（401），请检查令牌是否有效或已过期'
+        if name == 'Canvas' and status == 403:
+            return 'Canvas 拒绝访问（403），请检查课程和作业权限'
+        return f'服务返回 HTTP {status}，请检查地址或稍后重试'
+    if isinstance(exc, httpx.TimeoutException):
+        return '请求超时，请检查网络或稍后重试'
+    if isinstance(exc, httpx.RequestError):
+        return '无法连接服务，请检查网络、代理与证书'
+    return '同步失败 · '+type(exc).__name__
+
+
 def run_source(pair):
     name,fetch = pair
     try:
@@ -22,9 +41,14 @@ def run_source(pair):
         ok = True
     except Exception as exc:
         ok = False
-        msg = '同步失败，请检查网络或设置 · '+type(exc).__name__
+        msg = describe_error(name, exc)
+        # Never log response bodies, auth headers, query strings or exception text.
+        frames = traceback.extract_tb(exc.__traceback__)
+        logging.warning('%s %s %s',name,type(exc).__name__,
+                        ' > '.join(f'{f.name}:{f.lineno}' for f in frames))
     with db() as c:
         c.execute('INSERT OR REPLACE INTO sync VALUES(?,?,?,?)',(name,stamp(now()),msg,ok))
+    return ok,msg
 
 
 @router.post('/sync')

@@ -33,6 +33,26 @@ class Workspace(unittest.TestCase):
                 self.assertEqual(c.put(path,json=item).status_code,409)
         self.assertNotIn('<script>',c.post('/api/preview',json=dict(body='<script>x</script>')).json())
 
+    def test_canvas_sync_errors(self):
+        from unittest.mock import patch
+        from backend.fetchers import canvas
+        import httpx
+        req = httpx.Request('GET','https://example.invalid/api/v1/courses')
+        for status in (401,403):
+            err = httpx.HTTPStatusError('hidden',request=req,response=httpx.Response(status,request=req))
+            with patch.object(canvas,'sync',side_effect=err):
+                res = self.client.post('/api/ddl/sync')
+                self.assertEqual(res.status_code,502)
+                self.assertIn(str(status),res.json()['detail'])
+                self.assertNotIn('hidden',res.text)
+                result = self.client.get('/api/settings').json()['sync'][0]
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['info'],res.json()['detail'])
+        with patch.object(canvas,'sync',side_effect=FileNotFoundError('hidden')):
+            res = self.client.post('/api/ddl/sync')
+            self.assertIn('本地运行文件',res.json()['detail'])
+            self.assertNotIn('hidden',res.text)
+
     def test_canvas(self):
         from unittest.mock import patch
         from backend.fetchers import canvas
@@ -104,7 +124,7 @@ class Workspace(unittest.TestCase):
             c.execute("INSERT INTO ddl VALUES('2','课程','实验',?,'',0,'',?)",(t+60,cm.config().canvas_url))
             c.execute("INSERT INTO schedule VALUES(1,'组会',?,?,'学校',15,0)",(t,t+120))
         data = self.client.get('/api/dashboard').json()
-        self.assertEqual(len(data['items']),3)
+        self.assertEqual([e['kind'] for e in data['items']],['schedule','ddl'])
         from datetime import timedelta
         q = Query(first_day=now().date(),last_day=now().date()+timedelta(days=1),kinds=['ddl','f1'],conflict=True)
         self.assertIn('大奖赛',query(q)['message'])
