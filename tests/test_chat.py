@@ -21,7 +21,7 @@ def seed():
     with db() as c:
         for i,title in enumerate(['实验报告','课程设计']):
             c.execute("INSERT INTO ddl VALUES(?,?,?,?,?,0,'',?)",(base+'/10/'+str(i+1),'数据结构',title,start+86400*(i+1),base,base))
-        c.execute("INSERT INTO schedule VALUES(1,'实验组会',?,?,'学业',15,0)",(start+36000,start+39600))
+        c.execute("INSERT INTO schedule(id,title,start,end,category,reminder,done) VALUES(1,'实验组会',?,?,'学业',15,0)",(start+36000,start+39600))
         c.execute("INSERT INTO notes VALUES(?,?)",(str(now().date()),'实验记录 alpha'))
     (cm.DATA/'diary'/f'{now().date()}.md').write_text('实验日记 private-test',encoding='utf8')
 
@@ -80,12 +80,13 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(rows('select * from schedule')),1)
         occupied=rows('select * from schedule')[0]
         for e in r['plan']:
+            self.assertEqual(e['reminder'],-1)
             self.assertLessEqual(e['end'],e['due']-1800)
             self.assertTrue(e['end']<=occupied['start']-600 or e['start']>=occupied['end']+600)
         url=self.path+'/'+str(r['id'])+'/confirm'
         e=r['plan'][1]
         with db() as c:
-            c.execute("INSERT INTO schedule VALUES(2,'插入',?,?,'个人',15,0)",(e['start'],e['end']))
+            c.execute("INSERT INTO schedule(id,title,start,end,category,reminder,done) VALUES(2,'插入',?,?,'个人',15,0)",(e['start'],e['end']))
         self.assertEqual(self.c.post(url,json=dict(indexes=[0,1])).status_code,409)
         self.assertEqual(len(rows('select * from schedule')),2)
         self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,200)
@@ -110,7 +111,11 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(one['assignment'],two['assignment'])
 
     def test_create_is_proposal(self):
-        with patch.object(chat,'complete',return_value=mock_call('event',title='开会',start='2030-01-02T10:00',end='2030-01-02T11:00')):
+        with patch.object(chat,'complete',return_value=mock_call('event',title='开会',location='东中院',start='2030-01-02T10:00',end='2030-01-02T11:00')):
             r=self.send('添加会议')
         self.assertEqual(len(r['plan']),1)
         self.assertEqual(len(rows('select * from schedule')),1)
+        url=self.path+'/'+str(r['id'])+'/confirm'
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,200)
+        self.assertEqual(rows("SELECT location,reminder FROM schedule WHERE title='开会'"),
+                         [dict(location='东中院',reminder=-1)])

@@ -28,7 +28,7 @@
 .day h3{font-size:13px;color:var(--muted);margin:22px 0 8px}
 .entry{border-top:1px solid #edf1f3;cursor:pointer;padding:13px 6px;margin:0;gap:15px}
 .entry:hover{background:#f7faf9}.entry b{font-variant-numeric:tabular-nums}
-.entry small{max-width:36%}.entry svg{color:#acb9bf}
+.entry small{max-width:36%;overflow-wrap:anywhere}.entry>svg{color:#acb9bf}.entry b.muted{font-size:inherit}
 .badge{border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600;color:var(--tag);background:color-mix(in srgb,var(--tag) 11%,white)}
 .timeline .empty{padding:26px 0 16px}.empty button{color:var(--accent);padding:0 4px}
 .answer{white-space:pre-wrap;max-height:265px;overflow:auto}

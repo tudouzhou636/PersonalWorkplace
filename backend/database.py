@@ -49,7 +49,7 @@ def init():
           submitted INTEGER, local TEXT DEFAULT '', source TEXT);
         CREATE TABLE IF NOT EXISTS schedule(
           id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, start INTEGER, end INTEGER,
-          category TEXT, reminder INTEGER, done INTEGER DEFAULT 0);
+          category TEXT, reminder INTEGER, done INTEGER DEFAULT 0, location TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS notes(day TEXT PRIMARY KEY, body TEXT);
         CREATE TABLE IF NOT EXISTS f1(
           id TEXT PRIMARY KEY, season INTEGER, race TEXT, session TEXT, start INTEGER);
@@ -67,4 +67,9 @@ def init():
           answer TEXT, payload TEXT, created INTEGER);
         CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat,id);
         CREATE TABLE IF NOT EXISTS study_blocks(event_id INTEGER PRIMARY KEY,assignment TEXT);
+        CREATE TABLE IF NOT EXISTS weekly_events(
+          event_id INTEGER PRIMARY KEY, series TEXT NOT NULL, slot TEXT NOT NULL,
+          weekly_until TEXT NOT NULL, UNIQUE(series,slot));
         """)
+        if 'location' not in {r['name'] for r in c.execute('PRAGMA table_info(schedule)')}:
+            c.execute("ALTER TABLE schedule ADD COLUMN location TEXT NOT NULL DEFAULT ''")

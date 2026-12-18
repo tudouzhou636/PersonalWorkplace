@@ -1,4 +1,4 @@
-const chatLabels={schedule:'日程',ddl:'学业',notes:'随手记',diary:'日记',f1:'F1',tennis:'网球'}
+const chatLabels={schedule:'日程',ddl:'学业',notes:'历史随手记',diary:'日记',f1:'F1',tennis:'网球'}
 const sessions=reactive({active:'',pending:{},drafts:{},sharing:{},failed:{}})
 const chatTime=t=>local(t*1000).replace('T',' ')
 app.component('ChatReply',{props:['content'],setup(props){
@@ -21,7 +21,7 @@ app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit'],setup(p
 },template:`
 <div class="proposal">
  <label v-for="(slot,i) in turn.plan" :key="i"><input type="checkbox" :value="i" v-model="selected" :disabled="saving||!!turn.confirmed">
- <span class="grow"><b>{{slot.title}}</b><small>{{slot.course||slot.category}} · {{chatTime(slot.start)}} – {{chatTime(slot.end).slice(11)}}{{chatTime(slot.start).slice(0,10)!==chatTime(slot.end).slice(0,10)?' ('+chatTime(slot.end).slice(0,10)+')':''}}</small></span>
+ <span class="grow"><b>{{slot.title}}</b><small>{{slot.course||slot.category}}{{slot.location?' · '+slot.location:''}} · {{chatTime(slot.start)}} – {{chatTime(slot.end).slice(11)}}{{chatTime(slot.start).slice(0,10)!==chatTime(slot.end).slice(0,10)?' ('+chatTime(slot.end).slice(0,10)+')':''}}</small></span>
  <small>{{Math.round((slot.end-slot.start)/60)}} 分钟</small></label>
  <div class="line wrap"><template v-if="!turn.confirmed">
  <button class="primary" @click="confirmPlan" :disabled="saving||!selected.length">加入日程 · {{selected.length}} 项</button>
@@ -76,9 +76,14 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
     }catch(e){err.value=e.message}finally{loading.value=false}
   }
   expose({open})
-  function visit(r){
+  async function visit(r){
+    if(r.kind==='notes'){
+      if(r.fullNote!==undefined){delete r.fullNote;return}
+      r.fullNote=(await api('notes/'+r.key)).body||'记录为空'
+      return
+    }
     dialog.value.close()
-    if(r.kind==='notes'||r.kind==='diary')return go(r.kind==='notes'?'Planner':'Journal',{date:r.key})
+    if(r.kind==='diary')return go('Journal',{date:r.key})
     return go(r.kind==='schedule'?'Planner':r.kind==='ddl'?'Assignments':'Sports',['f1','tennis'].includes(r.kind)?r.kind:r.key)
   }
   async function remove(){
@@ -181,7 +186,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
    <study-card v-if="r.plan?.length" :turn="r" :cid="cid" @changed="$emit('changed')" @edit="choose('study',$event)"></study-card>
    <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
    <div v-if="r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
-     <button @click="visit(x)" class="grow refLink"><small>{{chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.detail}}</span></button>
+     <button @click="visit(x)" class="grow refLink"><small>{{chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
      <button v-if="x.kind==='ddl'" :disabled="!!wait" @click="read(x)">读附件</button>
    </div></div>
    <button v-if="r.local&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>

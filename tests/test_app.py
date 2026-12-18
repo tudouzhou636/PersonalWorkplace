@@ -14,6 +14,95 @@ class Workspace(unittest.TestCase):
         cm.DATA = Path(tmp.name)/'data'
         self.client = TestClient(create(), headers={'x-workspace':secret})
 
+    def test_existing_schedule_upgrade(self):
+        from backend.database import db,init,rows
+        cm.DATA = cm.DATA.parent/'old'
+        cm.DATA.mkdir()
+        with db() as c:
+            c.executescript("""
+                CREATE TABLE schedule(id INTEGER PRIMARY KEY, title TEXT, start INTEGER, end INTEGER,
+                    category TEXT, reminder INTEGER, done INTEGER DEFAULT 0);
+                INSERT INTO schedule VALUES(7,'开会',100,200,'学校',15,1);
+                CREATE TABLE notes(day TEXT PRIMARY KEY, body TEXT);
+                INSERT INTO notes VALUES('2026-12-18','历史内容');
+            """)
+        init()
+        init()
+        self.assertEqual(rows('SELECT id,location,reminder,done FROM schedule'),
+                         [dict(id=7,location='',reminder=15,done=1)])
+        self.assertEqual(rows('SELECT body FROM notes'),[dict(body='历史内容')])
+
+    def test_optional_fields_and_notification(self):
+        from backend import scheduler
+        from backend.database import now
+        from backend.agent.library import search,Search
+        from datetime import timedelta
+        from unittest.mock import patch
+        t=now()
+        obj=dict(title='开会',start=t.isoformat(),end=(t+timedelta(hours=1)).isoformat(),location=' 东中院 ')
+        c=self.client
+        key=c.post('/api/schedule',json=obj).json()
+        event=c.get('/api/schedule').json()[0]
+        self.assertEqual((event['reminder'],event['location']),(-1,'东中院'))
+        self.assertIn('东中院',c.get('/api/dashboard').json()['items'][0]['detail'])
+        self.assertEqual(search(Search(keyword='东中院',kinds=['schedule']))['refs'][0]['key'],key)
+        with patch.object(scheduler,'notify') as notify:
+            scheduler.reminders()
+            notify.assert_not_called()
+            c.put(f'/api/schedule/{key}',json=dict(obj,location=None,reminder=0))
+            self.assertEqual(c.get('/api/schedule').json()[0]['location'],'')
+            scheduler.reminders()
+            notify.assert_called_once()
+
+    def test_weekly_classes(self):
+        from backend.database import init
+        c=self.client
+        path='/api/schedule'
+        obj=dict(title='课程',location='东中院',reminder=15,category='学习',
+                 start='2026-12-23T15:00',end='2026-12-23T17:00',weekly_until='2027-01-13')
+        first=c.post(path,json=obj).json()
+        init()
+        items=c.get(path).json()
+        self.assertEqual(len(items),4)
+        self.assertEqual(items[0]['id'],first)
+        self.assertEqual([r['slot'] for r in items],['2026-12-23','2026-12-30','2027-01-06','2027-01-13'])
+        for i,r in enumerate(items):
+            self.assertEqual((r['location'],r['reminder'],r['end']-r['start']),('东中院',15,7200))
+            self.assertEqual(r['start'],items[0]['start']+i*604800)
+        second=path+'/'+str(items[1]['id'])
+        self.assertTrue(c.put(second,json=dict(items[1],done=True,location='临时教室')).is_success)
+        items=c.get(path).json()
+        self.assertEqual([r['done'] for r in items],[0,1,0,0])
+        self.assertEqual([r['location'] for r in items],['东中院','临时教室','东中院','东中院'])
+        c.delete(path+'/'+str(items[2]['id']))
+        bulk=second+'?scope=following'
+        self.assertTrue(c.put(bulk,json=dict(items[1],weekly_until='2027-01-22',location='新教室')).is_success)
+        items=c.get(path).json()
+        self.assertEqual([r['slot'] for r in items],['2026-12-23','2026-12-30','2027-01-13','2027-01-20'])
+        self.assertEqual([r['location'] for r in items],['东中院']+['新教室']*3)
+        self.assertEqual([r['done'] for r in items],[0,1,0,0])
+        self.assertTrue(c.put(bulk,json=dict(items[1],weekly_until='2027-01-14')).is_success)
+        self.assertEqual(len(c.get(path).json()),3)
+        c.delete(bulk)
+        self.assertEqual([r['id'] for r in c.get(path).json()],[first])
+
+    def test_weekly_validation_and_conversion(self):
+        c=self.client
+        path='/api/schedule'
+        obj=dict(title='跨日',start='2026-12-23T23:00',end='2026-12-24T01:00')
+        for end in ['2026-12-22','2099-01-01']:
+            self.assertEqual(c.post(path,json=dict(obj,weekly_until=end)).status_code,422)
+        self.assertEqual(c.get(path).json(),[])
+        key=c.post(path,json=obj).json()
+        self.assertEqual(len(c.get(path).json()),1)
+        self.assertTrue(c.put(f'{path}/{key}',json=dict(obj,weekly_until='2026-12-30')).is_success)
+        items=c.get(path).json()
+        self.assertEqual(len(items),2)
+        self.assertEqual(items[-1]['end']-items[-1]['start'],7200)
+        self.assertEqual(c.put(f'{path}/{key}?scope=following',json=obj).status_code,422)
+        self.assertEqual(items,c.get(path).json())
+
+
     def test_planner(self):
         c = self.client
         obj = dict(title='组会',start='2026-12-15T15:00',end='2026-12-15T16:00')
@@ -122,7 +211,7 @@ class Workspace(unittest.TestCase):
         with db() as c:
             c.execute("INSERT INTO f1 VALUES ('1',2026,'大奖赛','正赛',?)",(t,))
             c.execute("INSERT INTO ddl VALUES('2','课程','实验',?,'',0,'',?)",(t+60,cm.config().canvas_url))
-            c.execute("INSERT INTO schedule VALUES(1,'组会',?,?,'学校',15,0)",(t,t+120))
+            c.execute("INSERT INTO schedule(id,title,start,end,category,reminder,done) VALUES(1,'组会',?,?,'学校',15,0)",(t,t+120))
         data = self.client.get('/api/dashboard').json()
         self.assertEqual([e['kind'] for e in data['items']],['schedule','ddl'])
         from datetime import timedelta

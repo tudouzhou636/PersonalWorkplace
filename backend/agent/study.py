@@ -83,7 +83,7 @@ def draft(s:Study):
                         length=left-15
                     a,b=span[0],span[0]+length*60
                     plan.append(dict(title=('学习 · '+t['title'])[:250],start=a,end=b,
-                                     category='学习',reminder=15,assignment=t['id'],due=t['due'],course=t['course']))
+                                     category='学习',reminder=-1,assignment=t['id'],due=t['due'],course=t['course']))
                     span[0]=b+600
                     day[1]-=length
                     left-=length
@@ -117,7 +117,7 @@ def insert_checked(c,items):
         gap=600 if e.get('assignment') else 0
         if c.execute('SELECT 1 FROM schedule WHERE start<? AND end>?',(e['end']+gap,e['start']-gap)).fetchone():
             raise HTTPException(409,'该时段已有日程或间隔不足。没有写入，请重新规划或取消勾选冲突项。')
-        event_id=c.execute('INSERT INTO schedule(title,start,end,category,reminder) VALUES(?,?,?,?,?)',
-                           (e['title'],e['start'],e['end'],e['category'],e['reminder'])).lastrowid
+        event_id=c.execute('INSERT INTO schedule(title,start,end,category,reminder,location) VALUES(?,?,?,?,?,?)',
+                           (e['title'],e['start'],e['end'],e['category'],e['reminder'],e.get('location',''))).lastrowid
         if e.get('assignment'):
             c.execute('INSERT INTO study_blocks VALUES(?,?)',(event_id,e['assignment']))

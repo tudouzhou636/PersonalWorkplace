@@ -34,7 +34,7 @@ def import_tasks(payload: Tasks):
         before = c.total_changes
         for item in payload.tasks:
             item.done = False
-            c.execute("""INSERT INTO schedule(title,start,end,category,reminder,done)
-                       SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM schedule WHERE title=? AND start=?)""",
+            c.execute("""INSERT INTO schedule(title,start,end,category,reminder,done,location)
+                       SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM schedule WHERE title=? AND start=?)""",
                       (*item.values(),*item.values()[:2]))
         return c.total_changes-before

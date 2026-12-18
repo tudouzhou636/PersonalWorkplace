@@ -75,7 +75,7 @@ def search(s):
             add('ddl',r['id'],r['title'],f"{r['course']} · {state} · {due}",r['submitted'] or r['local']=='done')
     if 'schedule' in groups:
         for r in rows('SELECT * FROM schedule WHERE start<? AND end>? ORDER BY start',(b,a)):
-            add('schedule',r['id'],r['title'],f"{fmt(r['start'])} 至 {fmt(r['end'])} · {r['category']} · "+('已完成' if r['done'] else '未完成'),r['done'])
+            add('schedule',r['id'],r['title'],f"{fmt(r['start'])} 至 {fmt(r['end'])} · {r['category']} · "+(r['location']+' · ' if r['location'] else '')+('已完成' if r['done'] else '未完成'),r['done'])
     if 'notes' in groups:
         for r in rows('SELECT day,body FROM notes WHERE day BETWEEN ? AND ? ORDER BY day DESC',(str(first),str(last))):
             if r['body'].strip():

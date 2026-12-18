@@ -14,7 +14,7 @@ def events(start,end,follow_only=True,include_done=False,include_sports=True):
                            detail=detail,done=bool(done),advance=advance))
     for r in rows('SELECT * FROM schedule WHERE end>? AND start<?',(start,end)):
         if include_done or not r['done']:
-            push('schedule',r['id'],r['title'],r['start'],r['end'],r['category'],r['done'],r['reminder'])
+            push('schedule',r['id'],r['title'],r['start'],r['end'],' · '.join(filter(None,(r['category'],r['location']))),r['done'],r['reminder'])
     cfg = cm.config()
     for r in rows("SELECT * FROM ddl WHERE source=? AND local='' AND submitted=0 AND due>=? AND due<?",
                   (cfg.canvas_url,start,end)):

@@ -110,7 +110,7 @@ def route(cmd,recent,chat_id):
 search：跨模块查找，keyword 只传核心短语，不要包含搜索指令。时间段用 first_day 和 last_day，日期均含。查询未交时 status=pending，不问时间时留空。冲突用 conflict。
 read：读 Canvas 作业要求、老师附件或总结。keyword 传作业标题的一部分；追问同一作业时留空；file_keyword 只传具体文件名片段；page 是起始页。
 study：根据日程和未交作业生成学习计划，不自行分配时段。days 为计划天数，minutes 为每项预计分钟，daily 每日上限，block 每段时长，start_at 和 stop_at 为 HH:MM，可用 workload 为不同标题片段指定分钟，exclude 跳过指定日期。调整计划时沿用之前参数。
-event：仅明确要求创建单项日程时使用，默认时长一小时提前15分钟。资料共享为{cmd.share}。"""
+event：仅明确要求创建单项日程时使用，默认时长一小时，仅在明确要求时提醒，未指定地点留空。资料共享为{cmd.share}。"""
         prior=next((r.get('settings') for r in reversed(recent) if r.get('settings')),None)
         if prior:
             policy+='之前生成过学习计划，修改时仅填写变化的参数。'
@@ -141,7 +141,7 @@ event：仅明确要求创建单项日程时使用，默认时长一小时提前
     if mode=='event':
         e=Event.model_validate(args)
         return dict(text='请核对这条日程，确认后加入日程表。',local=True,
-                    plan=[dict(title=e.title,start=stamp(e.start),end=stamp(e.end),category=e.category,reminder=e.reminder)])
+                    plan=[dict(title=e.title,start=stamp(e.start),end=stamp(e.end),category=e.category,location=e.location,reminder=e.reminder)])
     if mode=='explain':
         if not cmd.share or not configured(cfg):
             raise HTTPException(400,'请先配置模型，并允许当前会话使用检索片段。')

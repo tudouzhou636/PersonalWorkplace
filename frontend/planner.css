@@ -2,8 +2,21 @@
 .empty svg{width:34px;height:34px;margin-bottom:12px;color:var(--accent)}
 .empty h3{color:var(--ink);margin-bottom:5px}
 .clickable{cursor:pointer}.red{color:#be3d38}
-.done{text-decoration:line-through;color:var(--muted)}
-.planning{display:grid;grid-template-columns:minmax(0,2fr) minmax(230px,1fr);gap:18px;align-items:start}
+.done{color:var(--muted);text-decoration:line-through 3px #526770;text-decoration-skip-ink:none}
+.done-badge{display:inline-flex;align-items:center;gap:4px;flex:none;white-space:nowrap;padding:2px 9px;border-radius:6px;background:#def5eb;color:#086549;font-size:12px;font-weight:700}
+.done-badge svg{width:14px;height:14px;stroke-width:3;color:inherit}
+.planning.split{display:grid;grid-template-columns:minmax(320px,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.planning .week button{padding-inline:2px}
+.planning .eventRow{padding:12px 0;border-top:1px solid #edf1f3;margin:0}
+.eventRow>input,.place svg{flex:none}
+.eventRow .place{display:flex;gap:4px;align-items:center;color:var(--accent);margin-top:3px}
+.place svg{width:14px;height:14px}
+.eventDialog .two label{margin:0;min-width:0}
+.eventDialog .duration{gap:6px;margin:14px 0;flex-wrap:wrap}
+.duration label{margin:0}
+.duration input[type=number]{flex:1;min-width:75px;padding:6px 8px}
+.duration button{font-size:13px;padding:6px 10px}
+@media(max-width:940px){.planning.split{display:block}}
 .week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:4px}
 .week button{border-color:transparent;position:relative;min-height:43px}
 .week i{position:absolute;bottom:0;right:2px;background:var(--accent);color:white;border-radius:8px;font:11px/15px Arial;min-width:15px}
@@ -19,3 +32,11 @@ article h2{display:block;margin:12px 0}
 article blockquote{border-left:3px solid var(--accent);margin:1em 0;padding-left:12px}
 article pre,article code{background:var(--soft);padding:4px;white-space:pre-wrap}
 article td,article th{border:1px solid var(--border);padding:4px}
+
+.repeatBox{margin-top:14px;padding-top:11px;border-top:1px solid var(--border)}
+.repeatHint,.seriesInfo,.repeatFlag{color:var(--accent);font-size:13px}
+.repeatHint{margin-top:6px}
+.seriesInfo{align-self:end;line-height:40px}
+.repeatFlag{display:inline-block;padding:0 6px;border-radius:5px;margin-left:7px;background:var(--soft);font-size:12px}
+.eventDialog .repeatBox select{padding-block:8px}
+.eventDialog .line:last-child{margin-bottom:0}

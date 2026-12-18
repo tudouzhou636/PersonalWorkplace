@@ -76,7 +76,33 @@ function encodeEvent(e){
   return {...e,start:local(e.start*1000),end:local(e.end*1000),done:!!e.done}
 }
 app.component('Planner',{setup(){
-  const book=notebook('notes'),{date,select}=book, events=ref([]), calendar=ref(true), draft=ref(null)
+  const date=ref(jump.value?.date||today.value), events=ref([]), calendar=ref(true), draft=ref(null)
+  const duration=ref(60),weekly=ref(false),scope=ref('single'),saving=ref(false)
+  const firstDay=computed(()=>draft.value?.start.slice(0,10)||'')
+  const weekLabel=d=>d?'每周'+'日一二三四五六'[weekday(d)]:'每周'
+  const repeatInfo=computed(()=>{
+    const d=firstDay.value, until=draft.value?.weekly_until
+    if(!d||!until)return '选择截止日期后可预览重复安排。'
+    if(until<d)return '截止日期不能早于开始日期'
+    const weeks=Math.floor((at(until)-at(d))/604800000)
+    if(weeks>=1000)return '单次最多安排 1000 次，请缩短重复范围'
+    if(draft.value.series)return weekLabel(d)+' · 已单独删除的周次会跳过'
+    return weekLabel(d)+' · 共 '+(weeks+1)+' 次 · 最后一次 '+shift(d,7*weeks)
+  })
+  const reminders=computed(()=>[...new Set([-1,0,5,15,30,60,1440,draft.value?.reminder??-1])].sort((a,b)=>a-b))
+  function select(d){if(d)date.value=d}
+  function recalcEnd(minutes=duration.value){
+    duration.value=minutes
+    const e=draft.value
+    if(!e.start||!Number.isInteger(minutes)||minutes<1)return
+    const until=Date.parse(e.start+'+08:00')+minutes*60000
+    e.end=until<Date.UTC(10000,0,1)-28800000?local(until):''
+  }
+  function recalcDuration(){
+    const {start,end}=draft.value
+    const minutes=(Date.parse(end+'+08:00')-Date.parse(start+'+08:00'))/60000
+    duration.value=minutes>0?minutes:''
+  }
   const month=computed(()=>date.value.slice(0,7))
   const days=computed(()=>{
     const first=month.value+'-01'
@@ -89,44 +115,76 @@ app.component('Planner',{setup(){
   const onDay=d=>events.value.filter(e=>dayOf(e.start)<=d&&dayOf(e.end-1)>=d)
   const shown=computed(()=>calendar.value?onDay(date.value):events.value.filter(e=>dayOf(e.end)>=date.value))
   async function fetchEvents(){events.value=await api('schedule')}
-  async function edit(e){
-    if(e){draft.value=encodeEvent(e);return}
+  function edit(e){
+    scope.value='single'
+    weekly.value=!!e?.series
+    if(e){draft.value=encodeEvent(e);recalcDuration();return}
+    duration.value=60
     const start=date.value===today.value?Math.ceil((Date.now()+60000)/1800000)*1800000:at(date.value,'09:00')
-    draft.value={title:'',start:local(start),end:local(start+3600000),category:'个人',reminder:15,done:false}
+    draft.value={title:'',start:local(start),end:local(start+3600000),category:'个人',location:'',reminder:-1,done:false,weekly_until:''}
   }
   async function commit(item){
-    await api('schedule'+(item.id?'/'+item.id:''),item.id?'PUT':'POST',item)
-    if(draft.value){draft.value=null;await select(item.start.slice(0,10))}
-    await fetchEvents()
+    if(saving.value)return
+    const editing=!!draft.value, bulk=editing&&item.series&&scope.value==='following'
+    const payload={...item,weekly_until:editing&&weekly.value&&(!item.series||bulk)?item.weekly_until:null}
+    if(bulk&&!confirm('将按当前设置更新本次及后续日程，超出新截止日期的后续日程将被删除。继续吗？'))return
+    saving.value=true
+    try{
+      await api('schedule'+(item.id?'/'+item.id:'')+(bulk?'?scope=following':''),item.id?'PUT':'POST',payload)
+      if(editing){draft.value=null;select(item.start.slice(0,10))}
+      await fetchEvents()
+    }finally{saving.value=false}
   }
   async function remove(){
-    if(!confirm('删除这条日程？'))return
-    await api('schedule/'+draft.value.id,'DELETE');draft.value=null;await fetchEvents()
+    if(saving.value)return
+    const bulk=draft.value.series&&scope.value==='following'
+    if(!confirm(bulk?'删除本次及之后的全部重复日程？此前的日程会保留。':'仅删除这一次日程？'))return
+    saving.value=true
+    try{
+      await api('schedule/'+draft.value.id+(bulk?'?scope=following':''),'DELETE')
+      draft.value=null;await fetchEvents()
+    }finally{saving.value=false}
   }
   onMounted(async()=>{await fetchEvents();if(jump.value==='add')edit();else if(typeof jump.value==='number'){const found=events.value.find(e=>e.id===jump.value);if(found)edit(found);else say('日程已删除')}})
-  return {...book,days,month,move,calendar,today,onDay,shown,edit,draft,commit,remove,display,encodeEvent}
+  return {date,select,days,month,move,calendar,today,onDay,shown,edit,draft,commit,remove,display,encodeEvent,duration,recalcEnd,recalcDuration,reminders,weekly,scope,firstDay,repeatInfo,weekLabel,saving}
 },template:`
 <div class="line wrap"><button :class="{active:calendar}" @click="calendar=true">月历</button><button :class="{active:!calendar}" @click="calendar=false">列表</button>
+<div><input type="date" aria-label="查看日期" :value="date" @change="select($event.target.value);$event.target.value=date"></div>
 <button @click="select(today)">今天</button><div class="grow"></div>
 <button class="primary" @click="edit()"><ico n="Plus"/>新建日程</button></div>
-<div class="planning"><div>
+<div class="planning" :class="{split:calendar}">
 <section v-if="calendar"><h2><button @click="move(-1)">‹</button>{{month}}<button @click="move(1)">›</button></h2>
 <div class="week"><small v-for="n in '一二三四五六日'">{{n}}</small>
 <button v-for="d in days" :class="{active:d===date,out:!d.startsWith(month),current:d===today}" @click="select(d)">
 {{Number(d.slice(-2))}}<i v-if="onDay(d).length">{{onDay(d).length}}</i></button></div></section>
 <section><h2>{{date}}{{calendar?' 的日程':' 起的日程'}}</h2>
 <p v-if="!shown.length">暂无安排</p>
-<div class="line" v-for="e in shown"><input type="checkbox" :checked="e.done" @change="commit({...encodeEvent(e),done:!e.done})">
-<div class="grow clickable" @click="edit(e)"><h3 :class="{done:e.done}">{{e.title}}</h3><p>{{display(e.start)}} – {{display(e.end)}} · {{e.category}}</p></div><button @click="edit(e)">编辑</button></div></section></div>
-<section><h2><ico n="NotebookPen"/>随手记</h2><input type="date" :value="date" @change="select($event.target.value)">
-<textarea class="paper" :disabled="!ready" v-model="text" @input="dirty" placeholder="写下今天的灵感…" rows="13"></textarea><small>{{status}}</small></section></div>
-<div v-if="draft" class="overlay"><section><form @submit.prevent="commit(draft)">
-<h2>{{draft.id?'编辑':'新建'}}日程</h2>
+<div class="line eventRow" v-for="e in shown" :key="e.id"><input type="checkbox" :aria-label="e.title+' 已完成'" :checked="e.done" @change="commit({...encodeEvent(e),done:!e.done})">
+<div class="grow clickable" @click="edit(e)"><h3 :class="{done:e.done}">{{e.title}}</h3><p>{{display(e.start)}} – {{display(e.end)}} · {{e.category}}<span class="repeatFlag" v-if="e.series" :title="'重复至 '+e.weekly_until">↻ {{weekLabel(e.slot)}}</span></p>
+<p class="place" v-if="e.location"><ico n="MapPin"/>{{e.location}}</p></div>
+<span v-if="e.done" class="done-badge"><ico n="Check"/>已完成</span><button @click="edit(e)">编辑</button></div></section></div>
+<div v-if="draft" class="overlay"><section class="eventDialog" role="dialog" aria-modal="true" aria-labelledby="eventTitle"><form @submit.prevent="commit(draft)">
+<h2 id="eventTitle">{{draft.id?'编辑':'新建'}}日程</h2>
 <label>标题<input required v-model="draft.title" maxlength="250"></label>
-<div class="two"><label>开始<input required type="datetime-local" v-model="draft.start"></label><label>结束<input required type="datetime-local" v-model="draft.end"></label></div>
-<div class="two"><label>分类<input required v-model="draft.category"></label><label>提前提醒<select v-model="draft.reminder"><option v-for="n in [-1,0,5,15,30,60,1440]" :value="n">{{n===-1?'关闭':n===0?'准时':n+' 分钟'}}</option></select></label></div>
-<label><input type="checkbox" v-model="draft.done">已完成</label>
-<div class="line"><button type="button" class="red" v-if="draft.id" @click="remove">删除</button><div class="grow"></div><button type="button" @click="draft=null">取消</button><button class="primary">保存日程</button></div>
+<div class="two"><label>开始时间<input required type="datetime-local" :value="draft.start" @input="draft.start=$event.target.value;recalcEnd()"></label>
+<label>结束时间<input required type="datetime-local" :value="draft.end" @input="draft.end=$event.target.value;recalcDuration()"></label></div>
+<div class="line duration"><label for="duration">时长（分钟）</label>
+<input id="duration" type="number" min="1" step="1" required :value="duration" @input="recalcEnd($event.target.valueAsNumber||'')">
+<button v-for="m in [30,60,90,120]" type="button" :class="{active:duration===m}" @click="recalcEnd(m)">{{m%60?m+' 分钟':m/60+' 小时'}}</button></div>
+<p v-if="draft.end&&draft.start&&draft.end<=draft.start" class="red">结束时间需晚于开始时间</p>
+<label>地点（选填）<input v-model.trim="draft.location" maxlength="250" placeholder="教室、会议室或线上会议地址"></label>
+<div class="two"><label>分类<input required v-model="draft.category"></label><label>提前提醒（选填）<select v-model="draft.reminder"><option v-for="n in reminders" :value="n">{{n===-1?'不提醒':n===0?'准时提醒':n===1440?'提前 1 天':n===60?'提前 1 小时':'提前 '+n+' 分钟'}}</option></select></label></div>
+<div class="repeatBox">
+<div class="two">
+<label v-if="draft.series">更改范围<select v-model="scope"><option value="single">仅本次</option><option value="following">本次及以后</option></select></label>
+<label v-else>重复（选填）<select v-model="weekly"><option :value="false">不重复</option><option :value="true">每周重复</option></select></label>
+<label v-if="weekly&&(!draft.series||scope==='following')">重复至（含当天）<input type="date" :min="firstDay" required v-model="draft.weekly_until"></label>
+<div v-else-if="draft.series" class="seriesInfo">↻ {{weekLabel(draft.slot)}} · 至 {{draft.weekly_until}}</div>
+</div>
+<p v-if="weekly&&(!draft.series||scope==='following')" class="repeatHint">{{repeatInfo}}</p>
+</div>
+<label><input type="checkbox" v-model="draft.done">{{weekly?'本次已完成':'已完成'}}</label>
+<div class="line"><button type="button" class="red" v-if="draft.id" :disabled="saving" @click="remove">{{scope==='following'?'删除本次及以后':draft.series?'仅删除本次':'删除'}}</button><div class="grow"></div><button type="button" @click="draft=null">取消</button><button class="primary" :disabled="saving">{{scope==='following'?'保存本次及以后':'保存日程'}}</button></div>
 </form></section></div>`})
 
 app.component('Journal',{setup(){

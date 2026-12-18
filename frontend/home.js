@@ -49,6 +49,9 @@ app.component('Home',{setup(){
 <div class="strip"><button v-for="day in days" :class="{chosen:selected===day.d,current:day.d===today}" @click="selected=selected===day.d?'':day.d">
 {{day.label}} <strong>{{+day.d.slice(-2)}}</strong><div><i v-for="k in [...new Set(day.items.map(e=>e.kind))]" :class="k"></i></div></button></div>
 <div v-for="day in visible" class="day"><h3>{{day.label}} · {{day.d.slice(5)}}</h3>
-<div v-for="e in day.items" class="line entry" @click="open(e)" :class="[e.kind,{done:e.done}]"><b>{{display(e.start).slice(-5)}}</b><span class="badge">{{labels[e.kind]}}</span><strong class="grow">{{e.title}}</strong><small>{{e.detail}}</small><ico n="ChevronRight"/></div></div>
+<div v-for="e in day.items" class="line entry" @click="open(e)" :class="e.kind">
+<b :class="{muted:e.done}">{{display(e.start).slice(-5)}}</b><span class="badge">{{labels[e.kind]}}</span>
+<strong class="grow" :class="{done:e.done}">{{e.title}}</strong><small>{{e.detail}}</small>
+<span v-if="e.done" class="done-badge"><ico n="Check"/>已完成</span><ico n="ChevronRight"/></div></div>
 <div v-if="!visible.length" class="empty"><ico n="CalendarCheck2"/><h3>{{selected?'这一天':'未来七天'}}暂无{{filter?labels[filter]:''}}安排</h3>可新建日程，或前往<button @click="go('SettingsPage')">设置同步数据</button></div>
 </section>`})
