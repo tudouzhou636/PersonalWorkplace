@@ -9,7 +9,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import APIRouter
 from .config_manager import config
 from .database import db, now, stamp, TZ, rows
-from .fetchers import canvas, tennis, f1
+from .fetchers import canvas, tennis, f1, mail
 from .routers.dashboard import events
 
 router = APIRouter()
@@ -53,12 +53,24 @@ def run_source(pair):
 
 @router.post('/sync')
 def sync_all():
+    result=sync_sources(sources)
+    if not result['busy']:
+        mail.sync()
+    return result
+
+
+@router.post('/sports/sync')
+def sync_sports():
+    return sync_sources({k:sources[k] for k in ('F1','网球')})
+
+
+def sync_sources(selected):
     if not lock.acquire(blocking=False):
         return dict(busy=True)
     try:
         with ThreadPoolExecutor(3) as pool:
-            list(pool.map(run_source,sources.items()))
-        return dict(busy=False,sync=rows('SELECT * FROM sync'))
+            list(pool.map(run_source,selected.items()))
+        return dict(busy=False,sync=[r for r in rows('SELECT * FROM sync') if r['source'] in selected])
     finally:
         lock.release()
 
@@ -66,7 +78,7 @@ def sync_all():
 def auto():
     last = rows('SELECT min(at) AS t FROM sync')[0]['t'] or 0
     if stamp(now())-last>=config().interval*60:
-        sync_all()
+        sync_sources(sources)
 
 
 def notify(e):
@@ -98,7 +110,7 @@ def reminders():
 
 def start(paused=False):
     scheduler = BackgroundScheduler(timezone=TZ)
-    for job,seconds in [(auto,60),(reminders,20)]:
+    for job,seconds in [(auto,60),(reminders,20),(mail.sync,600)]:
         scheduler.add_job(job,'interval',seconds=seconds,next_run_time=now(),coalesce=True,max_instances=1)
     scheduler.start(paused=paused)
     return scheduler

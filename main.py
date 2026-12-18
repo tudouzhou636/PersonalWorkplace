@@ -41,6 +41,9 @@ def run():
     if test:
         import httpx
         import ssl
+        from backend.fetchers.mail import parse, protect
+        if protect(protect(b'mail-probe'),True)!=b'mail-probe' or not parse(b'Subject: Action required\r\n\r\nPlease submit the report')['todo']:
+            raise RuntimeError('Local mail self-test failed')
         from pypdf import PdfReader
         from backend.agent.study import draft,Study
         if not callable(PdfReader) or 'plan' not in draft(Study()):
@@ -121,10 +124,10 @@ def run():
             window.events.loaded.wait(15)
             for _ in range(30):
                 if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台') && !document.querySelector('.timeline .tennis,.timeline .f1') && !!app.component('SubmissionDialog')"):
-                    if not window.evaluate_js("!!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !!document.querySelector('.heroAsk')"):
+                    if not window.evaluate_js("!!app.component('Mail') && !!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !!document.querySelector('.heroAsk')"):
                         break
                     window.destroy()
-                    if window.events.closed.is_set() or len(jobs.get_jobs())!=2:
+                    if window.events.closed.is_set() or len(jobs.get_jobs())!=3:
                         break
                     passed.set()
                     break

@@ -5,3 +5,8 @@
 .matchgrid{display:grid;gap:0 16px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
 .side{padding:6px 8px;border-radius:6px;gap:4px}.score{min-width:25px;text-align:center}
 .score sup{font-size:10px;margin-left:2px}
+
+.sportSettings>.line{margin:18px 0 14px}
+.sportSettings .line h2{margin:0}
+.sportSettings .two>section{margin-bottom:16px}
+.sportSettings p{overflow-wrap:anywhere}

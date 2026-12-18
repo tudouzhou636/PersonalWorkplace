@@ -229,6 +229,30 @@ class Workspace(unittest.TestCase):
             data = self.client.post('/api/sync').json()
             self.assertEqual({x['source']:x['ok'] for x in data['sync']},{'A':1,'B':0})
 
+    def test_sports_preferences_are_independent(self):
+        from unittest.mock import patch,Mock
+        from backend import scheduler
+        c=self.client
+        cm.write('config.json',dict(llm_key='fake-key',canvas_token='fake-token',interval=89))
+        prev=c.get('/api/settings').json()['config']
+        canvas=Mock()
+        with patch.object(scheduler,'sources',{'F1':lambda:'ok','网球':lambda:'ok','Canvas':canvas}):
+            result=c.post('/api/sports/sync').json()
+        self.assertEqual({r['source'] for r in result['sync']},{'网球','F1'})
+        canvas.assert_not_called()
+        payload=dict(sport_minutes=45,follows=[' 小郑 ','小郑'],aliases={'Qinwen Zheng':'小郑'})
+        response=c.put('/api/sports/settings',json=payload)
+        self.assertEqual(response.status_code,200)
+        self.assertNotIn('canvas_token',response.text)
+        self.assertNotIn('llm_key',response.text)
+        self.assertEqual(cm.config().interval,89)
+        prev['interval']=120
+        self.assertEqual(c.put('/api/settings/workspace',json=prev).status_code,200)
+        data=c.get('/api/sports/settings').json()
+        self.assertEqual((data['sport_minutes'],data['follows'],data['aliases']),(45,['小郑'],payload['aliases']))
+        self.assertEqual((cm.config().llm_key,cm.config().canvas_token,cm.config().interval),('fake-key','fake-token',120))
+        self.assertEqual(c.put('/api/sports/settings',json=dict(payload,sport_minutes=-1)).status_code,422)
+
     def test_settings(self):
         c = self.client
         self.assertIn(secret, c.get('/').text)

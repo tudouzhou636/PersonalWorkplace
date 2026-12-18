@@ -70,6 +70,16 @@ def init():
         CREATE TABLE IF NOT EXISTS weekly_events(
           event_id INTEGER PRIMARY KEY, series TEXT NOT NULL, slot TEXT NOT NULL,
           weekly_until TEXT NOT NULL, UNIQUE(series,slot));
+        CREATE TABLE IF NOT EXISTS mail_accounts(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT UNIQUE COLLATE NOCASE,
+          host TEXT, port INTEGER, username TEXT, credential BLOB NOT NULL,
+          synced INTEGER DEFAULT 0, error TEXT DEFAULT '', more INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS mail_messages(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER, validity INTEGER, uid INTEGER,
+          received INTEGER, sender TEXT, subject TEXT, body TEXT, snippet TEXT, truncated INTEGER,
+          unread INTEGER, important INTEGER, todo INTEGER, done INTEGER DEFAULT 0,
+          UNIQUE(account,validity,uid));
+        CREATE INDEX IF NOT EXISTS mail_received ON mail_messages(received DESC);
         """)
         if 'location' not in {r['name'] for r in c.execute('PRAGMA table_info(schedule)')}:
             c.execute("ALTER TABLE schedule ADD COLUMN location TEXT NOT NULL DEFAULT ''")

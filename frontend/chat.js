@@ -83,6 +83,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
       return
     }
     dialog.value.close()
+    if(r.kind==='mail')return go('Mail',r.key)
     if(r.kind==='diary')return go('Journal',{date:r.key})
     return go(r.kind==='schedule'?'Planner':r.kind==='ddl'?'Assignments':'Sports',['f1','tennis'].includes(r.kind)?r.kind:r.key)
   }
@@ -186,7 +187,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
    <study-card v-if="r.plan?.length" :turn="r" :cid="cid" @changed="$emit('changed')" @edit="choose('study',$event)"></study-card>
    <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
    <div v-if="r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
-     <button @click="visit(x)" class="grow refLink"><small>{{chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
+     <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
      <button v-if="x.kind==='ddl'" :disabled="!!wait" @click="read(x)">读附件</button>
    </div></div>
    <button v-if="r.local&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>
@@ -197,6 +198,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
 </div>
 <div class="chatFoot">
  <div class="line wrap tools"><button v-for="(label,k) in {search:'跨模块检索',read:'读作业',study:'学习计划'}" :class="{active:panel===k}" @click="choose(k)" :disabled="!!wait">{{label}}</button>
+ <button @click="send('今日邮件日报','mail_daily')" :disabled="loading||!cid||!!wait">邮件日报</button>
  <div class="grow"></div><label v-if="cfg"><input type="checkbox" v-model="share" :disabled="!!wait">允许 AI 阅读检索片段</label></div>
  <p v-if="err" class="red" @click="err=''">{{err}}</p>
  <form v-if="panel" class="toolBox" @submit.prevent="runTool">
@@ -214,7 +216,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
  <div class="line"><button type="button" @click="panel=''">取消</button><div class="grow"></div><button class="primary" :disabled="!!wait||(panel==='read'&&!selected)">{{panel==='study'?'生成计划':panel==='read'?'读取作业':'开始检索'}}</button></div></form>
  <div v-else class="line chatInput"><textarea rows="2" v-model="draft" maxlength="5000" @keydown="key" placeholder="输入问题或继续追问，Shift + Enter 换行" ref="input"></textarea>
  <button title="发送消息" class="primary" :disabled="!draft.trim()||!!wait||loading" @click="send(draft)"><ico n="ArrowUp"/></button></div>
- <p v-if="cfg">{{share?'本会话会将提问、近期对话和相关检索片段发送至设置的模型。':'模型接收提问和近期聊天。本地检索正文、日记与附件默认不发给模型。'}}</p>
+ <p v-if="cfg">{{share?'本会话会将提问、近期对话和相关检索片段（含邮件摘要）发送至设置的模型。':'模型接收提问和近期聊天。本地邮件、日记与附件默认不发给模型。'}}</p>
  <p v-else>本地工具可直接使用。<button class="detailsLink" @click="dialog.close();go('SettingsPage')">配置 AI 以使用自然语言对话</button></p>
 </div>
 </div></div></dialog>`})

@@ -1,0 +1,167 @@
+app.component('Mail',{setup(){
+  const accounts=ref([]),hosts=ref({}),account=ref(0),folder=ref('all'),q=ref('')
+  const items=ref([]),total=ref(0),message=ref(null),digest=ref(null),busy=ref(false),loading=ref(true)
+  const form=ref(null),err=ref(''),connecting=ref(false),background=ref(false)
+  const folders={all:['Inbox','收件箱'],today:['CalendarDays','今日收到'],unread:['Mail','原箱未读'],important:['Star','重要邮件'],todo:['ListChecks','待办邮件'],done:['Check','已处理']}
+  const current=computed(()=>accounts.value.find(a=>a.id===account.value))
+  const preset=computed(()=>hosts.value[form.value?.address.split('@').pop().toLowerCase()])
+  const domain=computed(()=>form.value?.address.split('@').pop().toLowerCase())
+  const help=computed(()=>({'gmail.com':'Gmail 需启用两步验证并使用应用专用密码。','qq.com':'请先在 QQ 邮箱开启 IMAP 服务，填写客户端授权码。','sjtu.edu.cn':'使用交大邮箱客户端凭据。必要时可在下方指定 jAccount 用户名。','sjtu.edu.com':'请确认后缀为 @sjtu.edu.cn。'}[domain.value]||'请使用邮箱服务商提供的 IMAP SSL 服务器与客户端凭据。'))
+  let serial=0,reader=0,timer,poll
+  async function info(){
+    const data=await api('mail/accounts')
+    accounts.value=data.accounts;hosts.value=data.hosts;background.value=data.busy
+  }
+  async function list(more=false){
+    const token=++serial
+    loading.value=true
+    try{
+      const data=await api('mail/messages?'+new URLSearchParams({account:account.value,folder:folder.value,q:q.value,offset:more?items.value.length:0}))
+      if(token!==serial)return
+      items.value=more?items.value.concat(data.items):data.items
+      total.value=data.total
+    }finally{if(token===serial)loading.value=false}
+  }
+  function navigate(id,kind){
+    account.value=id;folder.value=kind;reader++;message.value=null;digest.value=null
+    q.value='';items.value=[];clearTimeout(timer);return list()
+  }
+  function search(){
+    clearTimeout(timer);serial++;reader++;message.value=null;digest.value=null
+    timer=setTimeout(()=>list().catch(e=>say(e.message)),200)
+  }
+  async function read(id){
+    const token=++reader
+    const data=await api('mail/messages/'+id)
+    if(token===reader){digest.value=null;message.value=data}
+  }
+  async function report(){
+    const token=++reader
+    const data=await api('mail/report')
+    if(token===reader){digest.value=data;message.value=null}
+  }
+  async function mark(field){
+    const m=message.value
+    const data=await api('mail/messages/'+m.id,'PUT',{field,value:!m[field]})
+    if(message.value?.id===m.id)message.value=data
+    await list()
+  }
+  async function refresh(older=false){
+    if(busy.value)return
+    busy.value=true
+    const id=account.value
+    try{
+      await api('mail/sync?account='+id+'&older='+older,'POST')
+      await info();await list()
+      if(digest.value)await report()
+      if(message.value)await read(message.value.id).catch(()=>message.value=null)
+      say(accounts.value.some(a=>(!id||a.id===id)&&a.error)?'部分邮箱同步失败，请查看账号提示':'邮箱已同步')
+    }finally{busy.value=false}
+  }
+  function manage(a){
+    err.value=''
+    form.value={id:a?.id,address:a?.address||'',host:a?.host||'',port:a?.port||993,username:a?.username||'',password:''}
+  }
+  async function connect(){
+    connecting.value=true;err.value=''
+    let id
+    try{
+      id=await api('mail/accounts','POST',form.value)
+      await info()
+      await navigate(id,'all')
+      form.value=null
+    }catch(e){err.value=e.message;return}finally{connecting.value=false}
+    await refresh()
+  }
+  async function remove(){
+    if(!confirm('移除此邮箱并清除本机收件箱缓存与标记？原邮箱和已有对话记录会保留。'))return
+    await api('mail/accounts/'+form.value.id,'DELETE')
+    form.value=null;await info();await navigate(0,'all')
+  }
+  onMounted(async()=>{
+    await info();await list()
+    if(typeof jump.value==='number')await read(jump.value)
+    poll=setInterval(async()=>{
+      if(busy.value||form.value)return
+      try{
+        const before=JSON.stringify(accounts.value)
+        await info()
+        if(before!==JSON.stringify(accounts.value)){
+          await list()
+          if(digest.value)await report()
+        }
+      }catch(e){say(e.message)}
+    },15000)
+  })
+  onUnmounted(()=>{clearInterval(poll);clearTimeout(timer)})
+  return {accounts,account,folder,folders,items,message,digest,q,current,total,loading,form,connecting,err,busy,background,
+    preset,domain,help,search,list,read,report,mark,navigate,refresh,manage,connect,remove,display,local}
+},template:`
+<div class="line wrap mailToolbar">
+<small class="grow">只读收件箱 · 打开邮件不会改变原邮箱的未读状态</small>
+<button @click="report"><ico n="ListChecks"/>今日邮件日报</button>
+<button :disabled="!accounts.length||busy||background" @click="refresh()"><ico n="RefreshCw"/>{{busy||background?'同步中…':current?'同步此账号':'全部同步'}}</button>
+</div>
+<div class="mailGrid">
+<nav class="mailNav">
+<div class="line"><b class="grow">邮箱账号</b><button title="添加邮箱" @click="manage()"><ico n="Plus"/></button></div>
+<button :class="{active:!account}" @click="navigate(0,'all')"><ico n="Layers"/>全部账号</button>
+<div v-for="a in accounts" :key="a.id" class="mailAcct">
+<button :title="a.address" :class="{active:a.id===account}" @click="navigate(a.id,'all')"><span class="grow">{{a.address}}</span><small v-if="a.unread">{{a.unread}}</small></button>
+<button title="管理账号" @click="manage(a)"><ico n="Settings"/></button></div>
+<button v-if="!accounts.length" class="addMail" @click="manage()">＋ 添加邮箱</button>
+<hr><b>邮件分类</b>
+<button v-for="(f,k) in folders" :class="{active:folder===k}" @click="navigate(account,k)"><ico :n="f[0]"/>{{f[1]}}</button>
+<hr><small>每 10 分钟自动收取</small>
+<small v-if="current&&current.synced">上次同步 {{display(current.synced)}}</small>
+<div v-for="a in accounts.filter(a=>a.error&&(!account||a.id===account))" class="red mailErr">{{a.address}} · {{a.error}}</div>
+</nav>
+<div class="mailList">
+<div class="mailSearch"><input type="search" placeholder="搜索主题、发件人或正文" v-model="q" @input="search">
+<div class="line"><b class="grow">{{folders[folder][1]}}</b><small>{{total}} 封</small></div></div>
+<div class="mailRows">
+<button v-for="m in items" :key="m.id" :class="{selected:message?.id===m.id}" @click="read(m.id)">
+<div class="line"><i v-if="m.unread" title="原邮箱未读"></i><strong class="grow" :title="m.sender">{{m.sender.split(' <')[0]}}</strong><small>{{display(m.received)}}</small></div>
+<div class="subject"><span v-if="m.important" class="mailStar">★ </span>{{m.subject}}</div>
+<small class="snippet">{{m.snippet}}</small>
+<span v-if="m.todo" class="mailTag" :class="{handled:m.done}">{{m.done?'已处理':'待办'}}</span></button>
+<p v-if="!items.length" class="empty">{{loading?'正在读取…':accounts.length?'暂无匹配邮件':'尚未添加邮箱'}}</p>
+<button v-if="items.length<total" @click="list(true)" :disabled="loading">加载更多</button>
+<button v-else-if="current?.more" :disabled="busy||background" @click="refresh(true)">同步更早的邮件（剩余 {{current.more}}）</button>
+</div></div>
+<div class="mailReader">
+<template v-if="digest"><small>全部账号 · 北京时间</small><h2>今日邮件日报</h2>
+<p class="mailSummary">{{digest.text}}</p>
+<button class="digestItem" v-for="r in digest.refs" @click="read(r.key)"><b>{{r.title}}</b><small>{{r.detail}}</small></button>
+<p>本机按主题和正文线索筛选，可在阅读区调整标记。</p></template>
+<template v-else-if="message">
+<div class="line wrap mailActions">
+<button :class="{active:message.important}" @click="mark('important')"><ico n="Star"/>{{message.important?'已标重要':'标为重要'}}</button>
+<button :class="{active:message.todo}" @click="mark('todo')">{{message.todo?'移出待办':'加入待办'}}</button>
+<button v-if="message.todo" @click="mark('done')">{{message.done?'恢复待办':'标为已处理'}}</button></div>
+<h2>{{message.subject}}</h2><b>{{message.sender}}</b>
+<p>收件账号 · {{message.address}}</p>
+<p>{{local(message.received*1000).replace('T',' ')}} · {{message.unread?'原箱未读':'原箱已读'}}</p>
+<p class="mailNotice">标记仅保存在本机。仅显示纯文本，不加载远程图片或附件。</p>
+<div :key="message.id" class="mailBody">{{message.body||'没有可显示的文本正文。'}}</div>
+<p v-if="message.truncated" class="red">仅显示邮件前部可提取的文字，完整内容请查看原邮箱。</p></template>
+<div class="empty mailIntro" v-else><ico n="Mail"/><h3>{{accounts.length?'选择一封邮件阅读':'连接你的邮箱'}}</h3>
+<p>{{accounts.length?'重要、待办和处理状态只在本机保存。':'支持 QQ 邮箱、上海交大邮箱、Gmail 及其他 IMAP 邮箱。'}}</p>
+<button v-if="!accounts.length" class="primary" @click="manage()">添加第一个邮箱</button></div>
+</div></div>
+<div v-if="form" class="overlay"><section role="dialog" class="mailSetup">
+<h2>{{form.id?'管理邮箱':'添加邮箱'}}</h2>
+<form @submit.prevent="connect">
+<label>邮箱地址<input required type="email" v-model.trim="form.address" :readonly="!!form.id" placeholder="name@qq.com / sjtu.edu.cn / gmail.com"></label>
+<div class="two" v-if="!preset"><label>IMAP 服务器<input required v-model.trim="form.host" :readonly="!!form.id" placeholder="imap.example.org"></label>
+<label>SSL 端口<input type="number" required min="1" max="65535" v-model="form.port" :readonly="!!form.id"></label></div>
+<p v-else>IMAP · {{preset}} · 993 · SSL/TLS</p>
+<label>登录用户名（选填）<input v-model.trim="form.username" :readonly="!!form.id" placeholder="默认使用完整邮箱地址"></label>
+<label>{{form.id?'新授权码或密码':'授权码或密码'}}<input required type="password" autocomplete="off" v-model="form.password"></label>
+<p>{{help}}</p>
+<p class="mailNotice">授权码由当前 Windows 用户加密保存。收件箱文本缓存在本地数据库，默认同步最近 200 封，可按账号继续加载。</p>
+<p class="red" v-if="err">{{err}}</p>
+<div class="line"><button type="button" class="red" v-if="form.id" :disabled="connecting" @click="remove">移除账号</button><div class="grow"></div>
+<button type="button" :disabled="connecting" @click="form=null">取消</button>
+<button class="primary" :disabled="connecting||domain==='sjtu.edu.com'">{{connecting?'正在验证…':'验证并保存'}}</button></div>
+</form></section></div>`})
