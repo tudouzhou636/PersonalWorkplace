@@ -31,8 +31,40 @@ app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit'],setup(p
  <p v-if="error" class="red">{{error}}</p>
 </div>`})
 
-app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
-  const dialog=ref(null),feed=ref(null),input=ref(null),chats=ref([]),turns=ref([]),cfg=ref(false)
+app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
+  const feed=ref(null),input=ref(null),chats=ref([]),turns=ref([]),cfg=ref(false)
+  const prefs=ref(null),editingPrefs=ref(null),prefDialog=ref(null),saving=ref(false),collapsed=ref(false)
+  const choicesByKey={
+    length:['回复篇幅','简短','适中','详细'],
+    layout:['组织方式','自动','先说结论','分点列出','分步说明'],
+    tone:['语气','自然','专业','亲切','直接'],
+    language:['回复语言','跟随提问','简体中文','English','中英双语']
+  }
+  function resetPrefs(){
+    editingPrefs.value={length:'适中',layout:'自动',tone:'自然',language:'跟随提问',custom:''}
+  }
+  async function customize(){
+    editingPrefs.value={...prefs.value}
+    await nextTick()
+    prefDialog.value.showModal()
+  }
+  const prefError=ref('')
+  async function savePrefs(){
+    if(saving.value)return
+    saving.value=true;prefError.value=''
+    try{
+      prefs.value=await api('chat/preferences','PUT',editingPrefs.value)
+      prefDialog.value.close()
+      say('已保存偏好，下次 AI 回复生效')
+    }catch(e){prefError.value=e.message}finally{saving.value=false}
+  }
+  async function copyReply(r){
+    try{
+      const refs=(r.refs||[]).map(x=>x.title+'\n'+x.detail)
+      await navigator.clipboard.writeText([r.answer,...refs].join('\n\n'))
+      say('已复制回复')
+    }catch{say('剪贴板不可用，请选中文字复制')}
+  }
   const cid=computed(()=>sessions.active),title=computed(()=>chats.value.find(c=>c.id===cid.value)?.title||'新对话')
   const share=computed({get:()=>!!sessions.sharing[cid.value],set:v=>sessions.sharing[cid.value]=v})
   const draft=computed({get:()=>sessions.drafts[cid.value]||'',set:v=>sessions.drafts[cid.value]=v})
@@ -61,28 +93,29 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
     await list();await switchTo(c.id)
     input.value?.focus()
   }
-  async function open(newChat=false,text=''){
-    if(!dialog.value.open)dialog.value.showModal()
+  let enabled=false
+  Vue.onActivated(async()=>{
+    enabled=true
     loading.value=true
     try{
-      await list()
-      if(newChat||!chats.value.length)await fresh()
-      else await switchTo(chats.value.some(c=>c.id===cid.value)?cid.value:chats.value[0].id)
-      if(text){
-        if(wait.value)draft.value=text
-        else await send(text)
-      }
-      input.value?.focus()
+      await Promise.all([list(),api('chat/preferences').then(p=>prefs.value=p)])
+      if(!chats.value.length)await fresh()
+      else if(!chats.value.some(c=>c.id===cid.value))await switchTo(chats.value[0].id)
+      if(enabled)input.value?.focus()
     }catch(e){err.value=e.message}finally{loading.value=false}
-  }
-  expose({open})
+  })
+  Vue.onDeactivated(()=>{
+    enabled=false
+    sessions.sharing={}
+    prefDialog.value?.close()
+    panel.value=''
+  })
   async function visit(r){
     if(r.kind==='notes'){
       if(r.fullNote!==undefined){delete r.fullNote;return}
       r.fullNote=(await api('notes/'+r.key)).body||'记录为空'
       return
     }
-    dialog.value.close()
     if(r.kind==='mail')return go('Mail',r.key)
     if(r.kind==='diary')return go('Journal',{date:r.key})
     return go(r.kind==='schedule'?'Planner':r.kind==='ddl'?'Assignments':'Sports',['f1','tennis'].includes(r.kind)?r.kind:r.key)
@@ -111,7 +144,7 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
     }catch(e){sessions.failed[id]={...request,message:e.message}}
     finally{
       delete sessions.pending[id]
-      if(cid.value===id){
+      if(enabled&&cid.value===id){
         await bottom()
         const last=feed.value?.querySelector('.chatTurn:last-child')
         if(last&&last.offsetHeight>feed.value.clientHeight)last.scrollIntoView({block:'start'})
@@ -144,17 +177,17 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
   }
   function key(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(draft.value)}}
   onMounted(()=>{timer=setInterval(async()=>{
-    if(!wait.value||!dialog.value?.open)return
+    if(!wait.value||!enabled)return
     const id=cid.value
     try{const msg=await api('chat/'+id+'/progress');if(cid.value===id&&msg)status.value=msg}catch{}
   },1500)})
   onUnmounted(()=>clearInterval(timer))
-  return {dialog,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
+  return {prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
 },template:`
-<dialog class="chatShell" ref="dialog" @close="panel='';share=false">
-<div class="chatGrid">
-<div class="threads">
- <button class="primary" @click="fresh"><ico n="SquarePen"/>新对话</button>
+<div class="chatShell">
+<div class="chatGrid" :class="{collapsed}">
+<div class="threads" v-show="!collapsed">
+ <button class="primary" :disabled="loading" @click="fresh"><ico n="SquarePen"/>新对话</button>
  <input placeholder="查找对话" type="search" v-model="filter">
  <div class="threadList">
  <button v-for="c in results" :key="c.id" :class="{active:c.id===cid}" @click="switchTo(c.id)" :title="c.title"><ico :n="sessions.pending[c.id]?'Loader':'MessageSquare'"/><span>{{c.title}}</span></button>
@@ -163,28 +196,33 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
 </div>
 <div class="chatMain">
 <div class="line chatHead">
+ <button :title="collapsed?'展开会话列表':'收起会话列表'" @click="collapsed=!collapsed"><ico n="PanelLeft"/></button>
+ <button v-if="collapsed" title="新对话" :disabled="loading" @click="fresh"><ico n="SquarePen"/></button>
  <template v-if="editing===cid&&cid"><input v-model="editName" maxlength="60" @keydown.enter="rename"><button @click="rename">保存</button><button @click="editing=''">取消</button></template>
  <template v-else><b class="grow">{{title}}</b><button title="重命名" @click="editing=cid;editName=title"><ico n="Pencil"/></button>
  <button :disabled="!!wait" title="删除对话" @click="remove"><ico n="Trash2"/></button></template>
- <button title="收起对话" @click="dialog.close()"><ico n="X"/></button>
+ <button class="customize" :disabled="!prefs" @click="customize" title="输出偏好"><ico n="SlidersHorizontal"/>输出偏好</button>
 </div>
 <div class="chatFeed" ref="feed" aria-live="polite">
  <div v-if="!turns.length&&!wait&&!failure&&!loading" class="hello">
-  <div class="spark"><ico n="Sparkles"/></div><h2>想先做点什么？</h2>
-  <p>可以直接提问，也可以使用本地工具。</p>
-  <button @click="choose('study')"><ico n="CalendarRange"/>根据日程和 DDL 安排学习</button>
-  <button @click="choose('read')"><ico n="BookOpen"/>读一份 Canvas 作业和附件</button>
-  <button @click="choose('search')"><ico n="Search"/>在工作台里查找资料</button>
+  <div class="spark"><ico n="Sparkles"/></div><h2>今天想先做什么？</h2>
+  <p v-if="prefs">当前偏好 · {{prefs.language}} · {{prefs.length}} · {{prefs.tone}} · {{prefs.layout==='自动'?'自动排版':prefs.layout}}</p>
+  <div class="starterGrid">
+   <button @click="choose('study')"><ico n="CalendarRange"/><span>制定学习计划<small>按空闲时间和 DDL 安排</small></span></button>
+   <button @click="send('今日邮件日报','mail_daily')"><ico n="Mail"/><span>查看今日邮件<small>汇总重要消息和待办</small></span></button>
+   <button @click="choose('read')"><ico n="BookOpen"/><span>阅读 Canvas 作业<small>查看要求和附件内容</small></span></button>
+   <button @click="choose('search')"><ico n="Search"/><span>查找工作台资料<small>检索日程、日记和更多内容</small></span></button>
+  </div>
  </div>
  <button v-if="turns.length>limit" @click="limit+=16">显示更早的对话</button>
  <div v-for="r in turns.slice(-limit)" :key="r.id" class="chatTurn">
   <div class="me">{{r.question}}</div>
-  <div class="assistantLine"><ico n="Sparkles"/>工作台助手 <small>{{chatTime(r.created).slice(5)}}</small></div>
+  <div class="assistantLine"><ico n="Sparkles"/>AI 助手 <small>{{chatTime(r.created).slice(5)}}</small><button title="复制回复" @click="copyReply(r)"><ico n="Copy"/></button></div>
   <div class="bot">
    <chat-reply v-if="!r.local||r.evidence" :content="r.answer"></chat-reply>
    <div v-else class="plainChat">{{r.answer}}</div>
    <details v-if="r.evidence"><summary>查看本地原文片段</summary><div class="plainChat">{{r.evidence}}</div></details>
-   <study-card v-if="r.plan?.length" :turn="r" :cid="cid" @changed="$emit('changed')" @edit="choose('study',$event)"></study-card>
+   <study-card v-if="r.plan?.length" :turn="r" :cid="cid" @edit="choose('study',$event)"></study-card>
    <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
    <div v-if="r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
      <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
@@ -217,6 +255,20 @@ app.component('WorkspaceChat',{emits:['changed'],setup(props,{expose,emit}){
  <div v-else class="line chatInput"><textarea rows="2" v-model="draft" maxlength="5000" @keydown="key" placeholder="输入问题或继续追问，Shift + Enter 换行" ref="input"></textarea>
  <button title="发送消息" class="primary" :disabled="!draft.trim()||!!wait||loading" @click="send(draft)"><ico n="ArrowUp"/></button></div>
  <p v-if="cfg">{{share?'本会话会将提问、近期对话和相关检索片段（含邮件摘要）发送至设置的模型。':'模型接收提问和近期聊天。本地邮件、日记与附件默认不发给模型。'}}</p>
- <p v-else>本地工具可直接使用。<button class="detailsLink" @click="dialog.close();go('SettingsPage')">配置 AI 以使用自然语言对话</button></p>
+ <p v-else>本地工具可直接使用。<button class="detailsLink" @click="go('SettingsPage')">配置 AI 以使用自然语言对话</button></p>
 </div>
-</div></div></dialog>`})
+</div></div>
+<dialog ref="prefDialog" class="prefDialog" aria-labelledby="prefTitle" @close="prefError=''">
+<form v-if="editingPrefs" @submit.prevent="savePrefs">
+<div class="line"><h2 id="prefTitle" class="grow"><ico n="SlidersHorizontal"/>输出偏好</h2><button type="button" title="关闭" @click="prefDialog.close()"><ico n="X"/></button></div>
+<p>适用于所有对话，从下一次 AI 回复开始。单次提问可以另行指定。</p>
+<fieldset v-for="(group,k) in choicesByKey" :key="k">
+<legend>{{group[0]}}</legend>
+<div class="line wrap"><button type="button" v-for="v in group.slice(1)" :class="{active:editingPrefs[k]===v}" :aria-pressed="editingPrefs[k]===v" @click="editingPrefs[k]=v">{{v}}</button></div>
+</fieldset>
+<label>自定义要求（选填）<textarea rows="3" maxlength="800" placeholder="例如，先列待办和截止时间，解释专业术语时附上英文。" v-model="editingPrefs.custom"></textarea></label>
+<p>偏好会发送给已配置的模型，请勿填写密钥或其他敏感信息。资料共享仍需在会话中单独开启。</p>
+<p class="red" v-if="prefError">{{prefError}}</p>
+<div class="line prefActions"><button type="button" @click="resetPrefs">恢复默认</button><div class="grow"></div><button type="button" @click="prefDialog.close()">取消</button><button class="primary" :disabled="saving">保存偏好</button></div>
+</form></dialog>
+</div>`})

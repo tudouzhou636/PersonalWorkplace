@@ -1,5 +1,5 @@
 const {ref,reactive,watch,computed,onMounted,onUnmounted,h,nextTick}=Vue
-const tabs=reactive({Home:['LayoutDashboard','工作台'],Assignments:['GraduationCap','学业 DDL'],Planner:['CalendarDays','日程管理'],Journal:['BookOpen','我的日记'],Mail:['Mail','邮件中心'],Sports:['Trophy','体育中心'],SettingsPage:['Settings','工作台设置']})
+const tabs=reactive({Home:['LayoutDashboard','工作台'],WorkspaceChat:['Sparkles','AI 助手'],Assignments:['GraduationCap','学业 DDL'],Planner:['CalendarDays','日程管理'],Journal:['BookOpen','我的日记'],Mail:['Mail','邮件中心'],Sports:['Trophy','体育中心'],SettingsPage:['Settings','工作台设置']})
 const toast=ref(''), clock=ref(Date.now()), page=ref('Home'), jump=ref(null)
 setInterval(()=>clock.value=Date.now(),15000)
 let timeout

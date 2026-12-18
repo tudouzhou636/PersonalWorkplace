@@ -43,7 +43,8 @@ app.component('FileViewer',{props:['file'],emits:['close'],setup(props){
   }
   onMounted(async()=>{
     try{
-      const res=await fetch('/api/ddl/materials/'+props.file.key+'/preview',{method:'POST',headers:{'X-Workspace':document.querySelector('meta[name=session]').content}})
+      const base=props.file.mailId?'/api/mail/messages/'+props.file.mailId+'/files/':'/api/ddl/materials/'
+      const res=await fetch(base+props.file.key+'/preview',{method:'POST',headers:{'X-Workspace':document.querySelector('meta[name=session]').content}})
       if(!res.ok){error.value=(await res.json()).detail;return}
       const data=await res.arrayBuffer()
       if(closed)return
@@ -56,7 +57,7 @@ app.component('FileViewer',{props:['file'],emits:['close'],setup(props){
         await draw(1)
       }else if(kind==='image')url.value=URL.createObjectURL(new Blob([data]))
       else text.value=new TextDecoder().decode(data)
-    }catch(e){error.value='无法预览此文件，请下载后打开。'}finally{busy.value=false}
+    }catch(e){error.value=props.file.mailId?'无法预览此文件，请在原邮箱查看。':'无法预览此文件，请下载后打开。'}finally{busy.value=false}
   })
   onUnmounted(()=>{closed=true;if(pdf)pdf.destroy();if(url.value)URL.revokeObjectURL(url.value)})
   return {kind,page,pages,canvas,url,text,error,busy,draw}

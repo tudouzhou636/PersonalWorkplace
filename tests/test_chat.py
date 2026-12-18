@@ -45,6 +45,30 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.text)
         return r.json()
 
+    def test_response_preferences(self):
+        url='/api/chat/preferences'
+        defaults=self.c.get(url).json()
+        self.assertEqual(defaults['length'],'适中')
+        prefs=dict(length='详细',language='English',tone='专业',layout='先说结论',custom='给出一个具体例子')
+        self.assertEqual(self.c.put(url,json=prefs).json(),prefs)
+        self.assertEqual(self.c.put(url,json=dict(prefs,length='bad')).status_code,422)
+        self.assertEqual(self.c.put(url,json=dict(prefs,custom='x'*801)).status_code,422)
+        self.assertEqual(self.c.get(url).json(),prefs)
+        with patch.object(chat,'complete',return_value=dict(content='Reply')) as model:
+            self.send('第一问')
+            first=model.call_args.args[1][0]['content']
+            self.path='/api/chat/'+self.c.post('/api/chat').json()['id']
+            result=self.send('检索',mode='search',options=dict(keyword='实验'))
+            self.assertEqual(model.call_count,1)
+            self.send('解释',mode='explain',options={'turn':result['id']},share=True)
+            summary=model.call_args.args[1][0]['content']
+            for value in prefs.values():
+                self.assertIn(value,first)
+                self.assertIn(value,summary)
+            self.c.put(url,json=defaults)
+            self.send('另一个问题')
+            self.assertNotIn(prefs['custom'],model.call_args.args[1][0]['content'])
+
     def test_conversation_and_bound(self):
         with patch.object(chat,'complete',return_value={'content':'回复'}) as model:
             for i in range(10):

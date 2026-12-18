@@ -1,12 +1,8 @@
-.heroAsk{position:relative;display:flex;gap:10px;align-items:center}
-.heroAsk .command{width:auto;max-width:none;flex:1;min-width:0}
-.heroAsk>button{background:#114d49cf;color:white;border:1px solid #dffcf04a;min-height:46px}
-.heroAsk>button:hover{background:#0c6659}
-.chatShell{width:min(1120px,95vw);height:min(850px,93vh);padding:0;border:0;border-radius:20px;color:var(--ink);box-shadow:0 20px 80px #10323644;overflow:hidden}
-.chatShell::backdrop{background:#132c3766}
+.chatShell{height:calc(100vh - 116px);min-height:470px;border:1px solid var(--border);border-radius:17px;color:var(--ink);background:white;overflow:hidden;box-shadow:0 2px 8px #163c3806}
+main:has(.chatShell){padding-bottom:18px}
 .chatGrid{height:100%;display:grid;grid-template-columns:225px minmax(0,1fr)}
 .threads,.chatMain{display:flex;flex-direction:column;min-height:0;min-width:0}
-.threads{padding:20px 14px;background:#f1f6f5;border-right:1px solid var(--border);gap:14px}
+.threads{padding:20px 14px;background:#f8faf9;border-right:1px solid var(--border);gap:14px}
 .threads>small{font-size:12px;padding:8px}
 .threadList{flex:1;overflow:auto}
 .threadList button{display:flex;border:0;width:100%;background:transparent;gap:9px;justify-content:flex-start;text-align:left;margin:3px 0;color:#365256;padding:11px}
@@ -21,7 +17,11 @@
 .hello{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;gap:10px}
 .hello h2{margin:2px;font-size:21px}
 .hello p{margin-bottom:12px}
-.hello button{min-width:315px;justify-content:flex-start;gap:14px;padding:12px 18px}
+.starterGrid{width:min(100%,510px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.starterGrid button{white-space:normal;justify-content:flex-start;text-align:left;gap:12px;padding:16px;font-weight:600;border-radius:13px}
+.starterGrid small{display:block;font-size:12px;font-weight:400;margin-top:2px}
+.starterGrid svg{flex:none;align-self:flex-start;margin-top:3px}
+.starterGrid button:hover{border-color:#8cc6b9;background:#f4faf8}
 .hello svg,.assistantLine svg{color:var(--accent)}
 .spark{padding:12px;border-radius:16px;background:var(--soft);height:52px}
 .spark svg{width:28px;height:28px}
@@ -63,4 +63,48 @@
 .planGrid label input{padding:6px 4px;font-size:13px}
 .thinking{letter-spacing:3px;animation:pulse 1s alternate infinite}
 @keyframes pulse{to{opacity:.25}}
-@media(max-width:1030px){.chatGrid{grid-template-columns:180px minmax(0,1fr)}.planGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.chatFoot{padding:9px 14px}.heroAsk>button{padding-inline:7px}}
+@media(max-width:1030px){.chatGrid{grid-template-columns:180px minmax(0,1fr)}.planGrid{grid-template-columns:repeat(3,minmax(0,1fr))}.chatFoot{padding:9px 14px}}
+
+.chatGrid.collapsed{grid-template-columns:minmax(0,1fr)}
+.chatHead button.customize{font-size:13px;background:var(--soft);color:var(--accent);margin-left:8px;padding:7px 11px;font-weight:600}
+.chatHead button.customize:hover{background:#dcefe9}
+.chatHead button svg{width:17px;height:17px}
+.chatHead input{flex:1}
+.threadList button{margin-bottom:5px}
+.threads>input{padding:9px 10px;font-size:13px}
+.assistantLine button{padding:3px;border:0;margin-left:auto}
+.assistantLine button svg{color:var(--muted);width:15px;height:15px}
+.bot article{max-width:100%;overflow:auto}
+.bot article pre{overflow:auto}
+.bot article table{border-collapse:collapse}
+.chatInput{box-shadow:0 2px 7px #153c3508}
+.chatInput textarea{field-sizing:content;min-height:54px;max-height:18vh}
+.prefDialog{color:var(--ink);width:min(525px,90vw);max-height:92vh;padding:24px 26px;border-radius:18px;border:1px solid var(--border);box-shadow:0 22px 85px #0b332f33}
+.prefDialog::backdrop{background:#122f3b52}
+.prefDialog h2{margin:0}
+.prefDialog .line:first-child button{padding:5px;border:0;color:var(--muted)}
+.prefDialog fieldset{border:none;padding:0;margin:14px 0 0}
+.prefDialog legend,.prefDialog label{font-size:14px;color:var(--ink);font-weight:600;padding:0}
+.prefDialog .line{gap:8px;margin-bottom:0}
+.prefDialog fieldset button{flex:1;font-size:13px;padding:7px 8px}
+.prefDialog textarea{font-weight:400;resize:vertical}
+.prefDialog .prefActions{margin-top:18px}
+.prefActions button:first-child{border:none;color:var(--muted)}
+@media(max-width:1100px){
+ .chatHead.line{padding:10px 14px}
+ .chatFeed{padding:16px}
+ .starterGrid button{padding:12px;gap:7px}
+ .tools{gap:6px}
+ .tools button{padding-inline:7px}
+ .hello p{font-size:12px}
+ .threads{padding:14px 10px}
+}
+@media(max-height:750px){
+ .hello{gap:5px}.hello p{margin-bottom:5px}
+ .starterGrid button{padding-block:9px}
+ .chatFeed{padding-block:12px}
+ .chatFoot{padding-block:9px}
+ .spark{height:38px;padding:8px;border-radius:12px}
+ .spark svg{width:22px;height:22px}
+ .toolBox{max-height:30vh}
+}

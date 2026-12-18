@@ -69,10 +69,16 @@ class Inbox:
             msg['Subject']=subject
             msg['Date']='Tue, 01 Jan 2019 12:00:00 +0800'
             msg.set_content('<script>alert(1)</script><p>'+body+'</p><img src="https://example.org/t.gif">',subtype='html')
+            if self.host=='mail.sjtu.edu.cn' and n==3:
+                msg.add_attachment('课程资料示例'.encode(),maintype='text',subtype='plain',filename='课程资料.txt')
             dt=now()-timedelta(days=int(n==1))
             date=dt.strftime('%d-%b-%Y 09:0'+str(n)+':00 +0800')
-            result.append((meta+b' INTERNALDATE "'+date.encode()+b'" BODY[]<0> {999}',msg.as_bytes()))
-            result.append(b')')
+            if self.host=='mail.sjtu.edu.cn':
+                result.append((meta.split(b' FLAGS')[0]+b' INTERNALDATE "'+date.encode()+b'" BODY[]<0> {999}',msg.as_bytes()))
+                result.append(b' FLAGS ('+flags+b'))')
+            else:
+                result.append((meta+b' INTERNALDATE "'+date.encode()+b'" BODY[]<0> {999}',msg.as_bytes()))
+                result.append(b')')
         return 'OK',result
 
     def logout(self):
@@ -125,6 +131,16 @@ class MailTests(unittest.TestCase):
         self.assertEqual(self.c.get(path).status_code,404)
         self.assertEqual(self.c.get('/api/mail/messages').json()['total'],6)
 
+    def test_guide_links(self):
+        with patch('backend.routers.mail.webbrowser.open',return_value=True) as opener:
+            for name,host in [('qq','help.mail.qq.com'),('sjtu','net.sjtu.edu.cn'),
+                              ('gmail','support.google.com'),('app-password','myaccount.google.com'),
+                              ('netease','help.mail.126.com'),('outlook','support.microsoft.com')]:
+                self.assertEqual(self.c.post('/api/mail/guide/'+name).status_code,200)
+                self.assertTrue(opener.call_args.args[0].startswith('https://'+host+'/'))
+            self.assertEqual(self.c.post('/api/mail/guide/unknown').status_code,404)
+            self.assertEqual(opener.call_count,6)
+
     def test_credentials(self):
         self.assertEqual(self.login('bad@sjtu.edu.com').status_code,422)
         denied=self.login('reject@qq.com')
@@ -137,6 +153,21 @@ class MailTests(unittest.TestCase):
         stored=rows('SELECT credential FROM mail_accounts')[0]['credential']
         self.assertNotIn(b'demo-pass',stored)
         self.assertEqual(mail.protect(stored,True),b'demo-pass')
+
+    def test_sjtu_flags_after_literal_and_attachments(self):
+        self.login()
+        self.refresh()
+        self.assertEqual(rows('SELECT uid,unread FROM mail_messages ORDER BY uid'),
+                         [dict(uid=1,unread=0),dict(uid=2,unread=1),dict(uid=3,unread=1)])
+        key=rows('SELECT id FROM mail_messages WHERE uid=3')[0]['id']
+        path=f'/api/mail/messages/{key}'
+        msg=self.c.post(path+'/full').json()
+        self.assertIn('17:00',msg['body'])
+        self.assertEqual(msg['files'],[dict(key=0,mailId=key,name='课程资料.txt')])
+        self.assertEqual(self.c.post(path+'/files/0/preview').content,'课程资料示例'.encode())
+        self.assertTrue(self.c.get(path).json()['unread'])
+        Inbox.epoch+=1
+        self.assertEqual(self.c.post(path+'/full').status_code,409)
 
     def test_daily_and_agent(self):
         self.login()

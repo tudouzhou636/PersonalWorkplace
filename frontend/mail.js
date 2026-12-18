@@ -1,3 +1,37 @@
+const mailGuides={
+  qq:{name:'QQ 邮箱',label:'QQ 邮箱授权码',steps:[
+    '登录 QQ 邮箱网页版，点右上角头像，进入「设置 → 账号与安全 → 安全设置」。',
+    '开启包含 IMAP 的服务，点「生成授权码」，按提示完成身份验证。',
+    '复制 16 位授权码，粘贴到左侧授权码栏。请勿填写 QQ 登录密码。'
+  ],tip:'更改 QQ 密码后需重新生成授权码。'},
+  sjtu:{name:'交大邮箱',label:'交大邮箱密码或客户端授权码',steps:[
+    '登录交大邮箱网页版，确认邮箱地址以 @sjtu.edu.cn 结尾。',
+    '在设置中检查客户端收信权限。如有 IMAP 开关，请开启并保存。若已可收信，直接进行下一步。',
+    '填写完整邮箱地址和交大邮箱密码。若学校要求单独的客户端授权码，请用该授权码。'
+  ],tip:'服务器为 mail.sjtu.edu.cn，SSL 端口 993。用户名默认使用完整邮箱地址。'},
+  gmail:{name:'Gmail',label:'Google 应用专用密码',steps:[
+    '个人 Gmail 已默认开启 IMAP。在 Google 账号的「安全性」中开启两步验证。',
+    '打开下方「生成应用专用密码」，输入应用名称 Personal Workspace，点「创建」。',
+    '复制 16 位应用专用密码，粘贴到左侧。请勿填写 Google 登录密码。'
+  ],tip:'若账号没有此选项，可能受组织策略或安全设置限制。当前版本不支持 OAuth 登录。'},
+  netease:{name:'网易 163 / 126',label:'网易客户端授权码',steps:[
+    '登录网易邮箱网页版，点「设置 → POP3/SMTP/IMAP」。',
+    '开启 IMAP 服务，点「新增授权密码」，按提示完成验证。',
+    '按服务页提供的参数填写 IMAP 服务器和 SSL 端口，再粘贴客户端授权码。'
+  ],tip:'163 和 126 的服务器不同，请核对邮箱后缀和官方参数。'},
+  outlook:{name:'Outlook',label:'授权码或密码',steps:[
+    '登录 Outlook.com，在「设置 → 邮件」中打开「转发和 IMAP」。',
+    '允许设备和应用使用 IMAP，然后保存设置。',
+    'Outlook.com 要求 OAuth 2.0，当前版本暂不能绑定此类账号。请先使用网页版收信。'
+  ],tip:'仅开启 IMAP 无法完成 OAuth 授权，请勿在这里填写微软账号密码。'},
+  other:{name:'其他邮箱',label:'授权码或密码',steps:[
+    '登录网页版邮箱，在「设置」中查找「客户端」「第三方应用」或「IMAP」。',
+    '开启 IMAP，按服务商提示获取客户端授权码或应用专用密码。',
+    '按照官方说明填写 IMAP 收件服务器和 SSL 端口（通常为 993），输入凭据后点「验证并保存」。'
+  ],tip:'只支持 SSL/TLS 加密的 IMAP 密码登录。若找不到开关，请联系邮箱管理员。'}
+}
+const guideDomains={'qq.com':'qq','sjtu.edu.cn':'sjtu','sjtu.edu.com':'sjtu','gmail.com':'gmail',
+  '163.com':'netease','126.com':'netease','outlook.com':'outlook','hotmail.com':'outlook','live.com':'outlook'}
 app.component('Mail',{setup(){
   const accounts=ref([]),hosts=ref({}),account=ref(0),folder=ref('all'),q=ref('')
   const items=ref([]),total=ref(0),message=ref(null),digest=ref(null),busy=ref(false),loading=ref(true)
@@ -6,7 +40,10 @@ app.component('Mail',{setup(){
   const current=computed(()=>accounts.value.find(a=>a.id===account.value))
   const preset=computed(()=>hosts.value[form.value?.address.split('@').pop().toLowerCase()])
   const domain=computed(()=>form.value?.address.split('@').pop().toLowerCase())
-  const help=computed(()=>({'gmail.com':'Gmail 需启用两步验证并使用应用专用密码。','qq.com':'请先在 QQ 邮箱开启 IMAP 服务，填写客户端授权码。','sjtu.edu.cn':'使用交大邮箱客户端凭据。必要时可在下方指定 jAccount 用户名。','sjtu.edu.com':'请确认后缀为 @sjtu.edu.cn。'}[domain.value]||'请使用邮箱服务商提供的 IMAP SSL 服务器与客户端凭据。'))
+  const provider=computed(()=>Object.hasOwn(guideDomains,domain.value)?guideDomains[domain.value]:'other')
+  const guideKey=ref('qq'),guide=computed(()=>mailGuides[guideKey.value])
+  watch(domain,()=>{if(form.value?.address.includes('@'))guideKey.value=provider.value})
+  async function openHelp(key){await api('mail/guide/'+key,'POST')}
   let serial=0,reader=0,timer,poll
   async function info(){
     const data=await api('mail/accounts')
@@ -30,10 +67,20 @@ app.component('Mail',{setup(){
     clearTimeout(timer);serial++;reader++;message.value=null;digest.value=null
     timer=setTimeout(()=>list().catch(e=>say(e.message)),200)
   }
+  const original=ref(null),reading=ref(false),file=ref(null),viewer=ref(null)
+  async function loadFull(){
+    const id=message.value.id,token=reader
+    reading.value=true
+    try{
+      const data=await api('mail/messages/'+id+'/full','POST')
+      if(token===reader&&message.value?.id===id)original.value=data
+    }finally{reading.value=false}
+  }
+  function preview(f){file.value=f;viewer.value.showModal()}
   async function read(id){
     const token=++reader
     const data=await api('mail/messages/'+id)
-    if(token===reader){digest.value=null;message.value=data}
+    if(token===reader){digest.value=null;original.value=null;message.value=data}
   }
   async function report(){
     const token=++reader
@@ -60,6 +107,7 @@ app.component('Mail',{setup(){
   }
   function manage(a){
     err.value=''
+    guideKey.value='qq'
     form.value={id:a?.id,address:a?.address||'',host:a?.host||'',port:a?.port||993,username:a?.username||'',password:''}
   }
   async function connect(){
@@ -94,8 +142,8 @@ app.component('Mail',{setup(){
     },15000)
   })
   onUnmounted(()=>{clearInterval(poll);clearTimeout(timer)})
-  return {accounts,account,folder,folders,items,message,digest,q,current,total,loading,form,connecting,err,busy,background,
-    preset,domain,help,search,list,read,report,mark,navigate,refresh,manage,connect,remove,display,local}
+  return {original,reading,file,viewer,loadFull,preview,previewType,accounts,account,folder,folders,items,message,digest,q,current,total,loading,form,connecting,err,busy,background,
+    preset,domain,provider,guideKey,guide,mailGuides,openHelp,search,list,read,report,mark,navigate,refresh,manage,connect,remove,display,local}
 },template:`
 <div class="line wrap mailToolbar">
 <small class="grow">只读收件箱 · 打开邮件不会改变原邮箱的未读状态</small>
@@ -142,26 +190,42 @@ app.component('Mail',{setup(){
 <h2>{{message.subject}}</h2><b>{{message.sender}}</b>
 <p>收件账号 · {{message.address}}</p>
 <p>{{local(message.received*1000).replace('T',' ')}} · {{message.unread?'原箱未读':'原箱已读'}}</p>
-<p class="mailNotice">标记仅保存在本机。仅显示纯文本，不加载远程图片或附件。</p>
-<div :key="message.id" class="mailBody">{{message.body||'没有可显示的文本正文。'}}</div>
-<p v-if="message.truncated" class="red">仅显示邮件前部可提取的文字，完整内容请查看原邮箱。</p></template>
+<div class="mailNotice">
+<template v-if="!original"><p v-if="message.truncated">本地缓存只包含部分正文。</p>
+<button :disabled="reading" @click="loadFull">{{reading?'正在只读获取…':'读取全文与附件'}}</button></template>
+<template v-else><b>附件 · {{original.files.length}}</b>
+<div class="line" v-for="f in original.files" :key="f.key"><span class="grow">{{f.name}}</span>
+<button v-if="previewType(f.name)" @click="preview(f)">预览</button><small v-else>请在原邮箱查看</small></div></template>
+</div>
+<div :key="message.id" class="mailBody">{{original?.body||message.body||'没有可显示的文本正文。'}}</div></template>
 <div class="empty mailIntro" v-else><ico n="Mail"/><h3>{{accounts.length?'选择一封邮件阅读':'连接你的邮箱'}}</h3>
 <p>{{accounts.length?'重要、待办和处理状态只在本机保存。':'支持 QQ 邮箱、上海交大邮箱、Gmail 及其他 IMAP 邮箱。'}}</p>
 <button v-if="!accounts.length" class="primary" @click="manage()">添加第一个邮箱</button></div>
 </div></div>
-<div v-if="form" class="overlay"><section role="dialog" class="mailSetup">
-<h2>{{form.id?'管理邮箱':'添加邮箱'}}</h2>
+<dialog class="hwDetails" ref="viewer" @close="file=null"><file-viewer v-if="file" :file="file" @close="viewer.close()"></file-viewer></dialog>
+<div v-if="form" class="overlay"><section role="dialog" class="mailSetup" aria-labelledby="mailSetupTitle">
+<div class="setupFields"><h2 id="mailSetupTitle">{{form.id?'管理邮箱':'添加邮箱'}}</h2>
 <form @submit.prevent="connect">
 <label>邮箱地址<input required type="email" v-model.trim="form.address" :readonly="!!form.id" placeholder="name@qq.com / sjtu.edu.cn / gmail.com"></label>
 <div class="two" v-if="!preset"><label>IMAP 服务器<input required v-model.trim="form.host" :readonly="!!form.id" placeholder="imap.example.org"></label>
 <label>SSL 端口<input type="number" required min="1" max="65535" v-model="form.port" :readonly="!!form.id"></label></div>
 <p v-else>IMAP · {{preset}} · 993 · SSL/TLS</p>
 <label>登录用户名（选填）<input v-model.trim="form.username" :readonly="!!form.id" placeholder="默认使用完整邮箱地址"></label>
-<label>{{form.id?'新授权码或密码':'授权码或密码'}}<input required type="password" autocomplete="off" v-model="form.password"></label>
-<p>{{help}}</p>
+<label>{{form.id?'新':''}}{{mailGuides[provider].label}}<input required type="password" autocomplete="off" v-model="form.password"></label>
+<p class="red" v-if="domain==='sjtu.edu.com'">请确认交大邮箱后缀为 @sjtu.edu.cn。</p>
+<p class="red" v-if="provider==='outlook'">Outlook.com 要求 OAuth 登录，当前暂不支持。</p>
 <p class="mailNotice">授权码由当前 Windows 用户加密保存。收件箱文本缓存在本地数据库，默认同步最近 200 封，可按账号继续加载。</p>
 <p class="red" v-if="err">{{err}}</p>
 <div class="line"><button type="button" class="red" v-if="form.id" :disabled="connecting" @click="remove">移除账号</button><div class="grow"></div>
 <button type="button" :disabled="connecting" @click="form=null">取消</button>
 <button class="primary" :disabled="connecting||domain==='sjtu.edu.com'">{{connecting?'正在验证…':'验证并保存'}}</button></div>
-</form></section></div>`})
+</form></div>
+<div class="imapGuide">
+<h2><ico n="BookOpen"/>如何开启 IMAP？</h2>
+<p>填写邮箱地址会自动匹配教程，也可以手动查看。</p>
+<div class="guideTabs"><button type="button" v-for="(g,k) in mailGuides" :key="k" :class="{active:guideKey===k}" :aria-pressed="guideKey===k" @click="guideKey=k">{{g.name}}</button></div>
+<div aria-live="polite"><ol><li v-for="step in guide.steps" :key="step">{{step}}</li></ol>
+<p class="guideTip">{{guide.tip}}</p></div>
+<div class="line wrap"><button v-if="guideKey==='gmail'" type="button" @click="openHelp('app-password')">生成应用专用密码 <ico n="ArrowUpRight"/></button>
+<button type="button" v-if="guideKey!=='other'" @click="openHelp(guideKey)">官方说明 <ico n="ArrowUpRight"/></button></div>
+</div></section></div>`})

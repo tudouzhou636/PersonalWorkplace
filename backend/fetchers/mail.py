@@ -16,6 +16,7 @@ from ..database import db, rows, now, stamp
 
 HOSTS={'qq.com':'imap.qq.com','gmail.com':'imap.gmail.com','sjtu.edu.cn':'mail.sjtu.edu.cn'}
 LIMIT=196608
+FULL_LIMIT=32*1024*1024
 PAGE=200
 guard=threading.Lock()
 
@@ -67,6 +68,8 @@ def failure(e):
         return 'IMAP 请求被拒绝，请检查账号、授权码及收信权限。'
     if isinstance(e,ValueError) and str(e)=='DPAPI':
         return '无法使用 Windows 凭据保护，请在当前 Windows 用户下重新配置授权码。'
+    if isinstance(e,ValueError) and str(e) in ('incomplete fetch','INTERNALDATE'):
+        return '已连接收件箱，但邮件数据或收件时间不完整。请重新同步。'
     return '读取邮箱失败，请检查 IMAP 服务后重试。'
 
 
@@ -87,19 +90,12 @@ def classify(subject,body,priority=False):
     return snippet,important,bool(action)
 
 
-def parse(raw,flagged=False):
-    msg=BytesParser(policy=policy.default).parsebytes(raw)
-    def header(k):
-        try:
-            return ' '.join(str(msg.get(k,'')).split())[:500]
-        except Exception:
-            return ''
-    sender=header('From') or '未知发件人'
-    subject=header('Subject') or '无主题'
-    body=''
+def message_text(msg):
     try:
-        part=msg.get_body(preferencelist=('plain','html'))
-        if part:
+        for kind in ('plain','html'):
+            part=msg.get_body(preferencelist=(kind,))
+            if not part:
+                continue
             data=part.get_payload(decode=True) or b''
             charset=part.get_content_charset() or 'utf-8'
             try:
@@ -111,12 +107,61 @@ def parse(raw,flagged=False):
                 for tag in soup(['script','style','head','iframe','object','svg','form']):
                     tag.decompose()
                 body=soup.get_text('\n',strip=True)
+            body=body.replace('\x00','').replace('\r','').strip()
+            if body:
+                return body
     except Exception:
-        body=''
-    body=body.replace('\x00','').replace('\r','').strip()
+        pass
+    return ''
+
+
+def parse(raw,flagged=False):
+    msg=BytesParser(policy=policy.default).parsebytes(raw)
+    def header(k):
+        try:
+            return ' '.join(str(msg.get(k,'')).split())[:500]
+        except Exception:
+            return ''
+    sender=header('From') or '未知发件人'
+    subject=header('Subject') or '无主题'
+    body=message_text(msg)
     snippet,important,todo=classify(subject,body,flagged or header('Importance').lower()=='high' or header('X-Priority').startswith(('1','2')))
     return dict(subject=subject,sender=sender,body=body[:60000],snippet=snippet,
                 important=important,todo=todo,truncated=len(raw)>=LIMIT or len(body)>60000)
+
+
+def fetch_parts(parts):
+    # imaplib splits a FETCH response at each literal. UID, FLAGS and
+    # INTERNALDATE may follow the message bytes rather than precede them.
+    for i,part in enumerate(parts):
+        if isinstance(part,tuple):
+            meta,raw=part
+            tail=parts[i+1] if i+1<len(parts) else None
+            if isinstance(tail,bytes) and not re.match(rb'\s*\d+\s+\(',tail):
+                meta+=b' '+tail
+            yield meta,raw
+        elif part and re.match(rb'\s*\d+\s+\(',part):
+            yield part,None
+
+
+def full_message(a):
+    with inbox(a,protect(a['credential'],True).decode()) as (client,validity):
+        if validity!=a['validity']:
+            raise LookupError()
+        status,parts=client.uid('FETCH',str(a['uid']),f'(UID RFC822.SIZE BODY.PEEK[]<0.{FULL_LIMIT+1}>)')
+        if status!='OK':
+            raise imaplib.IMAP4.error('fetch')
+        for meta,raw in fetch_parts(parts):
+            uid=re.search(rb'\bUID (\d+)',meta,re.I)
+            if raw is None or not uid or int(uid[1])!=a['uid']:
+                continue
+            size=re.search(rb'RFC822\.SIZE (\d+)',meta,re.I)
+            if len(raw)>FULL_LIMIT or (size and int(size[1])>FULL_LIMIT):
+                raise OverflowError()
+            if size and len(raw)<int(size[1]):
+                raise ValueError('incomplete fetch')
+            return BytesParser(policy=policy.default).parsebytes(raw)
+    raise LookupError()
 
 
 def fetch(client,ids,body):
@@ -128,11 +173,8 @@ def fetch(client,ids,body):
         status,parts=client.uid('FETCH',','.join(map(str,chunk)),spec)
         if status!='OK':
             raise imaplib.IMAP4.error('fetch')
-        for part in parts:
-            if body and not isinstance(part,tuple):
-                continue
-            meta=part[0] if isinstance(part,tuple) else part
-            if not meta:
+        for meta,raw in fetch_parts(parts):
+            if body and raw is None:
                 continue
             uid=re.search(rb'\bUID (\d+)',meta,re.I)
             flags=re.search(rb'FLAGS \(([^)]*)\)',meta,re.I)
@@ -144,7 +186,7 @@ def fetch(client,ids,body):
                 date=re.search(rb'INTERNALDATE "([^"]+)"',meta,re.I)
                 if not date:
                     raise ValueError('INTERNALDATE')
-                record.update(parse(part[1],b'\\flagged' in flags))
+                record.update(parse(raw,b'\\flagged' in flags))
                 record['received']=stamp(parsedate_to_datetime(date[1].decode('ascii').replace('-',' ',2)))
             yield record
 

@@ -39,8 +39,35 @@
 .digestItem{padding:11px 4px}
 .digestItem small{display:block;margin-top:4px}
 .mailIntro{padding:15vh 6px 20px}
-.mailIntro button{margin-top:18px}
-.mailIntro svg{width:48px;height:48px}
+.mailIntro>svg{display:block;margin:0 auto 16px;width:68px;height:68px;padding:15px;border-radius:22px;background:#e3f5ee;color:#096d60}
+.mailIntro h3{font-size:18px;margin-bottom:8px}
+.mailIntro p{color:#526571;line-height:1.8}
+.mailIntro button.primary{margin-top:20px;padding:9px 20px;background:#086e61;color:#fff}
+.mailIntro button.primary:hover{background:#05564d}
+.mailIntro button.primary:active{background:#04463f}
+.mailIntro button.primary:focus-visible{outline:3px solid #08796d;outline-offset:3px}
 .mailSetup p{overflow-wrap:anywhere}
+.overlay section.mailSetup{width:min(920px,95vw);display:grid;grid-template-columns:1fr 1fr;padding:0;margin:0}
+.setupFields,.imapGuide{min-width:0;padding:24px 26px}
+.setupFields .two{gap:12px;grid-template-columns:minmax(0,2fr) minmax(86px,1fr)}
+.setupFields .two label{margin:0}
+.setupFields .line:last-child{margin:18px 0 0;gap:6px}
+.setupFields .line button{padding-inline:10px}
+.imapGuide{background:#f5faf8;border-left:1px solid var(--border)}
+.imapGuide h2{margin:0 0 6px}
+.imapGuide p{color:#526571}
+.guideTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:16px 0}
+.guideTabs button{font-size:13px;padding:5px 10px}
+.guideTabs button.active{border-color:#a6d9cc}
+.imapGuide ol{counter-reset:step;list-style:none;margin:0;padding:0}
+.imapGuide li{counter-increment:step;display:flex;gap:10px;margin:12px 0;line-height:1.7;overflow-wrap:anywhere}
+.imapGuide li:before{content:counter(step);background:#dcefe9;color:#076e61;flex:none;width:23px;height:23px;border-radius:50%;font-size:12px;font-weight:700;text-align:center;line-height:23px}
+.imapGuide .guideTip{border-top:1px solid var(--border);padding-top:12px}
+.imapGuide .line{margin:10px 0 0}
+.imapGuide .line button{color:var(--accent);background:transparent;padding:3px 0;border:0;font-size:13px;gap:3px}
+.imapGuide .line button:hover{text-decoration:underline}
+.imapGuide .line svg{width:15px;height:15px}
+@media(max-width:970px){.setupFields,.imapGuide{padding:18px}.guideTabs button{padding-inline:8px}}
+@media(max-width:780px){.overlay section.mailSetup{grid-template-columns:1fr}.imapGuide{border:0;border-top:1px solid var(--border)}}
 @media(max-width:1080px){.mailGrid{grid-template-columns:155px 228px minmax(0,1fr)}.mailNav{padding-inline:6px}.mailToolbar{flex-wrap:nowrap}.mailReader h2{font-size:18px}}
 @media(max-height:720px){aside{padding-block:16px;overflow:auto}.brand{margin-bottom:12px}aside button{padding-block:9px}}

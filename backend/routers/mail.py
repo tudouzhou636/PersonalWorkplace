@@ -1,15 +1,36 @@
 """Local inbox API. No server-side message mutations."""
 import re
+import webbrowser
 from datetime import date,datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, SecretStr
 
 from ..database import db,rows,now,midnight,TZ
 from ..fetchers import mail
 
 router=APIRouter(prefix='/mail')
+
+GUIDE_URLS={
+    'qq':'https://help.mail.qq.com/detail/106/985',
+    'sjtu':'https://net.sjtu.edu.cn/xxfw/dzyj.htm',
+    'gmail':'https://support.google.com/accounts/answer/185833?hl=zh-Hans',
+    'app-password':'https://myaccount.google.com/apppasswords',
+    'netease':'https://help.mail.126.com/faqDetail.do?code=d7a5dc8471cd0c0e8b4b8f4f8e49998b374173cfe9171305fa1ce630d7f67ac286624f309a1a7089',
+    'outlook':'https://support.microsoft.com/zh-cn/outlook/pop-imap-and-smtp-settings-for-outlook-com',
+}
+
+
+@router.post('/guide/{provider}')
+def open_guide(provider:str):
+    url=GUIDE_URLS.get(provider)
+    if not url:
+        raise HTTPException(404,'未找到对应的官方说明')
+    if not webbrowser.open(url):
+        raise HTTPException(500,'无法打开默认浏览器，请检查系统浏览器设置。')
+    return True
 
 
 class Login(BaseModel):
@@ -113,6 +134,53 @@ def detail(key:int):
     if not data:
         raise HTTPException(404,'本机未找到该邮件，可能已移出收件箱。')
     return data[0]
+
+
+def original(key):
+    data=rows('SELECT a.host,a.port,a.username,a.credential,m.uid,m.validity'+FROM+'WHERE m.id=?',(key,))
+    if not data:
+        raise HTTPException(404,'该邮件已不在本地收件箱。')
+    try:
+        return mail.full_message(data[0])
+    except OverflowError:
+        raise HTTPException(413,'原始邮件超过 32 MB，请在原邮箱查看。') from None
+    except LookupError:
+        raise HTTPException(409,'邮件已移动或邮箱索引已变化，请重新同步。') from None
+    except Exception as e:
+        raise HTTPException(502,mail.failure(e)) from None
+
+
+def attachments(msg):
+    for part in msg.walk():
+        if not part.is_multipart() and (part.is_attachment() or part.get_filename()):
+            yield part
+
+
+@router.post('/messages/{key}/full')
+def full(key:int):
+    msg=original(key)
+    files=[dict(key=i,mailId=key,name=part.get_filename() or f'附件 {i+1}')
+           for i,part in enumerate(attachments(msg))]
+    return dict(body=mail.message_text(msg),files=files)
+
+
+@router.post('/messages/{key}/files/{index}/preview')
+def preview(key:int,index:int):
+    part=next((p for i,p in enumerate(attachments(original(key))) if i==index),None)
+    if part is None:
+        raise HTTPException(404,'未找到该附件。')
+    data=part.get_payload(decode=True) or b''
+    name=(part.get_filename() or '').lower()
+    if name.endswith('.docx'):
+        from .office import docx_text
+        data=docx_text(data).encode()
+    elif name.endswith(('.txt','.csv','.md','.log')):
+        try:
+            data.decode('utf8')
+        except UnicodeDecodeError:
+            data=data.decode('gb18030','replace').encode()
+    return Response(data,media_type='application/octet-stream',
+                    headers={'X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'})
 
 
 class Mark(BaseModel):
