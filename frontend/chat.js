@@ -1,6 +1,87 @@
 const chatLabels={schedule:'日程',ddl:'学业',notes:'历史随手记',diary:'日记',f1:'F1',tennis:'网球'}
 const sessions=reactive({active:'',pending:{},drafts:{},sharing:{},failed:{}})
 const chatTime=t=>local(t*1000).replace('T',' ')
+const briefingUpdate=ref(''),openBriefing=ref('')
+const briefTarget={schedule:'Planner',ddl:'Assignments',mail:'Mail',diary:'Journal'}
+function visitBriefEntry(row){
+  return go(briefTarget[row.kind],row.kind==='diary'?{date:row.key}:row.key)
+}
+app.component('BriefContent',{props:['brief'],emits:['visit'],setup(){
+  return {canVisit:row=>row.kind&&briefTarget[row.kind]!==page.value}
+},template:`
+<div class="briefContent">
+ <div class="briefLead">{{brief.lead}}</div>
+ <div class="briefGrid">
+  <section v-for="(group,i) in brief.groups" :key="group.name">
+   <h3><ico :n="['BookOpen','CalendarDays','ListChecks'][i]"/>{{group.name}}<span v-if="i">{{group.items.length}}</span></h3>
+   <p v-if="!group.items.length">{{group.empty}}</p>
+   <component v-for="(entry,j) in group.items" :key="j" :is="canVisit(entry)?'button':'div'" class="briefItem"
+              @click="canVisit(entry)&&$emit('visit',entry)">
+    <span><small>{{entry.label}}</small><strong>{{entry.title}}</strong><span v-if="entry.detail">{{entry.detail}}</span></span>
+    <ico v-if="canVisit(entry)" n="ChevronRight"/>
+   </component>
+  </section>
+ </div>
+ <small class="briefNote">{{brief.note}}</small>
+</div>`})
+
+app.component('MorningBrief',{setup(){
+  const box=ref(null),result=ref(null),busy=ref(false),error=ref('')
+  let checked=''
+  async function check(refresh=false){
+    if(document.hidden||busy.value||new URLSearchParams(location.search).has('selftest'))return
+    const day=local(Date.now()).slice(0,10)
+    if(!refresh&&checked===day)return
+    if(box.value.open&&result.value?.day!==day)box.value.close()
+    if(refresh&&result.value?.day!==day)return check()
+    busy.value=true;error.value=''
+    try{
+      const data=await api('briefing'+(refresh?'?refresh=true&day='+result.value.day:''),'POST')
+      if(!data.early)checked=data.day
+      if(!data.available)return
+      result.value=data
+      briefingUpdate.value=data.chat
+      await nextTick()
+      if(!box.value.open)box.value.showModal()
+    }catch(e){
+      if(box.value.open)error.value=e.message
+      else say('早间简报暂时无法生成，重新打开工作台时会重试')
+    }finally{busy.value=false}
+  }
+  const activate=()=>check()
+  onMounted(()=>{
+    window.checkMorning=activate
+    window.addEventListener('focus',activate)
+    document.addEventListener('visibilitychange',activate)
+    activate()
+  })
+  watch(page,activate)
+  onUnmounted(()=>{
+    delete window.checkMorning
+    window.removeEventListener('focus',activate)
+    document.removeEventListener('visibilitychange',activate)
+  })
+  async function enter(){
+    box.value.close()
+    if(page.value!=='WorkspaceChat')await go('WorkspaceChat')
+    openBriefing.value=result.value.chat
+  }
+  function visit(row){box.value.close();return visitBriefEntry(row)}
+  return {box,result,busy,error,check,enter,visit}
+},template:`
+<dialog class="morningBox" ref="box" aria-labelledby="morningTitle">
+ <template v-if="result">
+  <div class="line morningHead"><ico n="Sparkles"/><h2 id="morningTitle">早间简报</h2><small class="grow">AI 助手 · {{result.day}}</small>
+   <button title="关闭" @click="box.close()"><ico n="X"/></button></div>
+  <brief-content :brief="result.brief" @visit="visit"></brief-content>
+  <div v-if="error" role="alert" class="red">{{error}}</div>
+  <div class="line morningActions">
+   <button :disabled="busy" @click="check(true)"><ico n="RefreshCw"/>{{busy?'更新中…':'更新简报'}}</button>
+   <small class="grow">已保存在本机对话中</small>
+   <button @click="box.close()">知道了</button><button class="primary" @click="enter">在助手中继续 <ico n="ArrowRight"/></button>
+  </div>
+ </template>
+</dialog>`})
 app.component('ChatReply',{props:['content'],setup(props){
   const html=ref('')
   onMounted(async()=>{html.value=DOMPurify.sanitize(await api('preview','POST',{body:props.content}))})
@@ -60,10 +141,22 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   }
   async function copyReply(r){
     try{
-      const refs=(r.refs||[]).map(x=>x.title+'\n'+x.detail)
+      const refs=r.brief?[]:(r.refs||[]).map(x=>x.title+'\n'+x.detail)
       await navigator.clipboard.writeText([r.answer,...refs].join('\n\n'))
       say('已复制回复')
     }catch{say('剪贴板不可用，请选中文字复制')}
+  }
+  const refreshing=ref(false)
+  async function updateBrief(r){
+    const id=cid.value
+    refreshing.value=true
+    try{
+      const data=await api('briefing?refresh=true&day='+r.brief.day,'POST')
+      if(data.chat!==id)return
+      const updated=await api('chat/'+id)
+      if(cid.value===id)Object.assign(r,updated.turns[0])
+      say('已更新今天的早间简报')
+    }catch(e){err.value=e.message}finally{refreshing.value=false}
   }
   const cid=computed(()=>sessions.active),title=computed(()=>chats.value.find(c=>c.id===cid.value)?.title||'新对话')
   const share=computed({get:()=>!!sessions.sharing[cid.value],set:v=>sessions.sharing[cid.value]=v})
@@ -84,7 +177,10 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
       if(token!==serial)return
       turns.value=data.turns
       if(data.progress)status.value=data.progress
-      await bottom()
+      if(data.turns.length===1&&data.turns[0].brief){
+        await nextTick()
+        if(feed.value)feed.value.scrollTop=0
+      }else await bottom()
     }finally{if(token===serial)loading.value=false}
   }
   async function fresh(){
@@ -94,12 +190,21 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
     input.value?.focus()
   }
   let enabled=false
+  async function showBrief(){
+    const target=openBriefing.value
+    openBriefing.value=''
+    filter.value=''
+    await switchTo(target)
+  }
+  watch(openBriefing,id=>{if(enabled&&id)return showBrief()})
+  watch(briefingUpdate,()=>{if(enabled)return list()})
   Vue.onActivated(async()=>{
     enabled=true
     loading.value=true
     try{
       await Promise.all([list(),api('chat/preferences').then(p=>prefs.value=p)])
-      if(!chats.value.length)await fresh()
+      if(openBriefing.value)await showBrief()
+      else if(!chats.value.length)await fresh()
       else if(!chats.value.some(c=>c.id===cid.value))await switchTo(chats.value[0].id)
       if(enabled)input.value?.focus()
     }catch(e){err.value=e.message}finally{loading.value=false}
@@ -116,9 +221,8 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
       r.fullNote=(await api('notes/'+r.key)).body||'记录为空'
       return
     }
-    if(r.kind==='mail')return go('Mail',r.key)
-    if(r.kind==='diary')return go('Journal',{date:r.key})
-    return go(r.kind==='schedule'?'Planner':r.kind==='ddl'?'Assignments':'Sports',['f1','tennis'].includes(r.kind)?r.kind:r.key)
+    if(briefTarget[r.kind])return visitBriefEntry(r)
+    return go('Sports',r.kind)
   }
   async function remove(){
     if(!confirm('删除当前对话及本地消息？已经加入的日程会保留。'))return
@@ -182,7 +286,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
     try{const msg=await api('chat/'+id+'/progress');if(cid.value===id&&msg)status.value=msg}catch{}
   },1500)})
   onUnmounted(()=>clearInterval(timer))
-  return {prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
+  return {today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
 },template:`
 <div class="chatShell">
 <div class="chatGrid" :class="{collapsed}">
@@ -216,15 +320,17 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  </div>
  <button v-if="turns.length>limit" @click="limit+=16">显示更早的对话</button>
  <div v-for="r in turns.slice(-limit)" :key="r.id" class="chatTurn">
-  <div class="me">{{r.question}}</div>
+  <div v-if="r.question" class="me">{{r.question}}</div>
   <div class="assistantLine"><ico n="Sparkles"/>AI 助手 <small>{{chatTime(r.created).slice(5)}}</small><button title="复制回复" @click="copyReply(r)"><ico n="Copy"/></button></div>
   <div class="bot">
-   <chat-reply v-if="!r.local||r.evidence" :content="r.answer"></chat-reply>
+   <brief-content v-if="r.brief" :brief="r.brief" @visit="visit"></brief-content>
+   <chat-reply v-else-if="!r.local||r.evidence" :content="r.answer"></chat-reply>
    <div v-else class="plainChat">{{r.answer}}</div>
+   <button v-if="r.brief?.day===today" class="explain" :disabled="refreshing||!!wait" @click="updateBrief(r)">{{refreshing?'更新中…':'更新简报'}}</button>
    <details v-if="r.evidence"><summary>查看本地原文片段</summary><div class="plainChat">{{r.evidence}}</div></details>
    <study-card v-if="r.plan?.length" :turn="r" :cid="cid" @edit="choose('study',$event)"></study-card>
    <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
-   <div v-if="r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
+   <div v-if="!r.brief&&r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
      <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
      <button v-if="x.kind==='ddl'" :disabled="!!wait" @click="read(x)">读附件</button>
    </div></div>

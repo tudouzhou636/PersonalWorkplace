@@ -7,7 +7,7 @@ from . import config_manager as cm, database
 from .routers import settings, schedule, diary, ddl, sports
 from .fetchers import tennis
 from .routers import dashboard, agent
-from .routers import materials, office, chat, mail
+from .routers import materials, office, chat, mail, briefing
 import mimetypes
 mimetypes.add_type('text/javascript','.mjs')
 from . import scheduler
@@ -43,7 +43,7 @@ def index():
     return HTMLResponse((cm.ASSETS/'index.html').read_text('utf8').replace('SESSION_KEY',secret))
 
 
-for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat, mail):
+for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat, mail, briefing):
     app.include_router(mod.router, prefix='/api')
 app.mount('/ui', StaticFiles(directory=cm.ASSETS), name='ui')
 

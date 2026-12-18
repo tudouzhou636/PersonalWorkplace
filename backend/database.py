@@ -62,6 +62,7 @@ def init():
         CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY, sent INTEGER);
         CREATE TABLE IF NOT EXISTS sync(source TEXT PRIMARY KEY, at INTEGER, info TEXT, ok INTEGER);
         CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,title TEXT,updated INTEGER);
+        CREATE TABLE IF NOT EXISTS briefings(day TEXT PRIMARY KEY,chat TEXT UNIQUE NOT NULL);
         CREATE TABLE IF NOT EXISTS turns(
           id INTEGER PRIMARY KEY AUTOINCREMENT,chat TEXT NOT NULL, question TEXT,
           answer TEXT, payload TEXT, created INTEGER);

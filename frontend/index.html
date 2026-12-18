@@ -9,12 +9,13 @@
 <div class="brand"><b><ico n="Layers" ></ico></b>Personal<br>Workspace</div>
 <small>工作空间</small>
 <button v-for="(tab,key) in tabs" :class="{active:page===key}" @click="go(key)"><ico :n="tab[0]"></ico>{{tab[1]}}</button>
-<footer><i></i> 本地工作台 <span>v1.5</span></footer>
+<footer><i></i> 本地工作台 <span>v1.6</span></footer>
 </aside>
 <main>
 <header class="line"><h1>{{tabs[page][1]}}</h1><div class="grow"></div><ico n="CalendarDays"></ico>{{dateText}}</header>
 <keep-alive include="WorkspaceChat"><component :is="page" :key="page" @go="go"></component></keep-alive>
 </main>
+<morning-brief></morning-brief>
 <div v-if="toast" role="status" class="toast" @click="toast=''">{{toast}}</div>
 </div><script src="/ui/app.js"></script>
 <script src="/ui/settings.js"></script>

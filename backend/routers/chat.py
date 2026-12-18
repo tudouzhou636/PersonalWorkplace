@@ -97,6 +97,8 @@ def history(recent,share):
     used=0
     result=[]
     for r in reversed(recent[-HISTORY:]):
+        if r.get('brief') and not share:
+            continue
         content=r['answer']
         if r.get('local'):
             if share:
@@ -106,6 +108,8 @@ def history(recent,share):
             else:
                 content='已在本机展示结果，正文未共享。'
         q=r['question'][:2200] if share or r.get('mode')=='auto' else '使用本地工具'
+        if r.get('brief'):
+            q='早间简报（本地自动生成）'
         if used+len(q)+40>BUDGET:
             break
         content=content[:min(4500,BUDGET-used-len(q))]

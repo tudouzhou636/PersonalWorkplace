@@ -73,7 +73,8 @@ def run():
         time.sleep(.05)
     else:
         raise RuntimeError('本地服务启动失败')
-    window = webview.create_window(TITLE,f'http://{host}:{port}/',width=1240,height=860,
+    url=f'http://{host}:{port}/'+('?selftest' if test else '')
+    window = webview.create_window(TITLE,url,width=1240,height=860,
                                    min_size=(920,660),text_select=True,hidden=test,background_color='#f4f7f8')
     quitting = threading.Event()
     passed = threading.Event()
@@ -81,6 +82,8 @@ def run():
     def show():
         window.show()
         window.restore()
+        if not test and window.events.loaded.is_set():
+            window.run_js('window.checkMorning?.()')
 
     def close():
         if not quitting.is_set() and icon.visible:
