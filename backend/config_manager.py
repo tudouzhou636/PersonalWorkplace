@@ -27,6 +27,7 @@ class Config(BaseModel):
     llm_url: str = 'https://api.openai.com/v1'
     llm_key: str = ''
     model: str = 'gpt-4o-mini'
+    ai_briefing: bool = True
     follows: list[str] = []
     interval: int = Field(60, ge=5, le=1440)
     ddl_minutes: int = Field(1440, ge=0, le=43200)

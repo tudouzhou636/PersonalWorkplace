@@ -1,23 +1,37 @@
 const chatLabels={schedule:'日程',ddl:'学业',notes:'历史随手记',diary:'日记',f1:'F1',tennis:'网球'}
 const sessions=reactive({active:'',pending:{},drafts:{},sharing:{},failed:{}})
 const chatTime=t=>local(t*1000).replace('T',' ')
-const briefingUpdate=ref(''),openBriefing=ref('')
+const briefingUpdate=ref(null),openBriefing=ref('')
 const briefTarget={schedule:'Planner',ddl:'Assignments',mail:'Mail',diary:'Journal'}
 function visitBriefEntry(row){
   return go(briefTarget[row.kind],row.kind==='diary'?{date:row.key}:row.key)
 }
 app.component('BriefContent',{props:['brief'],emits:['visit'],setup(){
-  return {canVisit:row=>row.kind&&briefTarget[row.kind]!==page.value}
+  const notices={
+    unavailable:'模型暂时无法响应，已显示本地记录。请检查模型连接后点击「更新简报」。',
+    invalid:'模型返回的格式无法识别，已显示本地记录。可点击「更新简报」重试。',
+    disabled:'已关闭 AI 简报，以下为本地记录。',
+    unconfigured:'当前为本地简报。在工作台设置中配置模型后，点击「更新简报」即可生成总结与优先级。'
+  }
+  return {notices,canVisit:row=>row.kind&&briefTarget[row.kind]!==page.value}
 },template:`
 <div class="briefContent">
  <div class="briefLead">{{brief.lead}}</div>
+ <div v-if="brief.summary" class="briefSummary">
+  <div><ico n="Sparkles"/>昨日工作总结 <small>{{brief.model}}</small></div>
+  <p>{{brief.summary}}</p>
+ </div>
+ <div v-else-if="notices[brief.generation]" class="briefFallback">{{notices[brief.generation]}}</div>
  <div class="briefGrid">
   <section v-for="(group,i) in brief.groups" :key="group.name">
-   <h3><ico :n="['BookOpen','CalendarDays','ListChecks'][i]"/>{{group.name}}<span v-if="i">{{group.items.length}}</span></h3>
+   <h3><ico :n="['BookOpen','CalendarDays','ListChecks'][i]"/>{{group.name}}<span v-if="i">{{group.items.length}}</span>
+    <small v-if="i===1&&group.items.some(x=>x.priority)">按建议优先级</small></h3>
    <p v-if="!group.items.length">{{group.empty}}</p>
    <component v-for="(entry,j) in group.items" :key="j" :is="canVisit(entry)?'button':'div'" class="briefItem"
               @click="canVisit(entry)&&$emit('visit',entry)">
-    <span><small>{{entry.label}}</small><strong>{{entry.title}}</strong><span v-if="entry.detail">{{entry.detail}}</span></span>
+    <span><small><b v-if="entry.priority" class="briefRank" :data-level="entry.priority">{{entry.priority}}优先级</b>{{entry.label}}</small>
+     <strong>{{entry.title}}</strong><span v-if="entry.detail">{{entry.detail}}</span>
+     <span v-if="entry.reason" class="briefReason">{{entry.reason}}</span></span>
     <ico v-if="canVisit(entry)" n="ChevronRight"/>
    </component>
   </section>
@@ -26,31 +40,44 @@ app.component('BriefContent',{props:['brief'],emits:['visit'],setup(){
 </div>`})
 
 app.component('MorningBrief',{setup(){
-  const box=ref(null),result=ref(null),busy=ref(false),error=ref('')
+  const box=ref(null),result=ref(null),busy=ref(false),error=ref(''),waiting=ref(false)
   let checked=''
-  async function check(refresh=false){
+  async function check(refresh=false,reopen=false){
     if(document.hidden||busy.value||new URLSearchParams(location.search).has('selftest'))return
     const day=local(Date.now()).slice(0,10)
-    if(!refresh&&checked===day)return
+    if(!refresh&&!reopen&&checked===day)return
     if(box.value.open&&result.value?.day!==day)box.value.close()
     if(refresh&&result.value?.day!==day)return check()
     busy.value=true;error.value=''
+    const progress=setTimeout(()=>{waiting.value=true},500)
     try{
-      const data=await api('briefing'+(refresh?'?refresh=true&day='+result.value.day:''),'POST')
-      if(!data.early)checked=data.day
-      if(!data.available)return
+      const data=await api('briefing'+(refresh?'?refresh=true&day='+result.value.day:reopen?'?reopen=true':''),'POST')
+      if(data.early){
+        if(reopen)say('今日简报将于北京时间 08:00 起提供')
+        return
+      }
+      if(!data.available){checked=data.day;return}
       result.value=data
-      briefingUpdate.value=data.chat
+      briefingUpdate.value=data
       await nextTick()
-      if(!box.value.open)box.value.showModal()
+      if(data.upgraded&&!reopen)say('已更新今天的简报，可在 AI 助手中查看')
+      else if(!box.value.open&&!refresh)box.value.showModal()
+      checked=data.day
     }catch(e){
       if(box.value.open)error.value=e.message
-      else say('早间简报暂时无法生成，重新打开工作台时会重试')
-    }finally{busy.value=false}
+      else say(reopen?e.message:'简报加载失败，请在 AI 助手中点「今日简报」重试')
+    }finally{clearTimeout(progress);waiting.value=false;busy.value=false}
   }
   const activate=()=>check()
+  const reopen=()=>check(false,true)
+  const interact=()=>{
+    const time=local(Date.now())
+    if(time.slice(11,13)>='08'&&checked!==time.slice(0,10))activate()
+  }
   onMounted(()=>{
     window.checkMorning=activate
+    window.addEventListener('open-briefing',reopen)
+    document.addEventListener('pointerdown',interact)
     window.addEventListener('focus',activate)
     document.addEventListener('visibilitychange',activate)
     activate()
@@ -58,17 +85,20 @@ app.component('MorningBrief',{setup(){
   watch(page,activate)
   onUnmounted(()=>{
     delete window.checkMorning
+    window.removeEventListener('open-briefing',reopen)
+    document.removeEventListener('pointerdown',interact)
     window.removeEventListener('focus',activate)
     document.removeEventListener('visibilitychange',activate)
   })
   async function enter(){
     box.value.close()
-    if(page.value!=='WorkspaceChat')await go('WorkspaceChat')
     openBriefing.value=result.value.chat
+    if(page.value!=='WorkspaceChat')await go('WorkspaceChat')
   }
   function visit(row){box.value.close();return visitBriefEntry(row)}
-  return {box,result,busy,error,check,enter,visit}
+  return {box,result,busy,waiting,error,check,enter,visit}
 },template:`
+<div v-if="waiting&&!box?.open" class="briefProgress" role="status"><ico n="Sparkles"/>正在生成简报，完成后会保存在 AI 助手中…</div>
 <dialog class="morningBox" ref="box" aria-labelledby="morningTitle">
  <template v-if="result">
   <div class="line morningHead"><ico n="Sparkles"/><h2 id="morningTitle">早间简报</h2><small class="grow">AI 助手 · {{result.day}}</small>
@@ -197,7 +227,12 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
     await switchTo(target)
   }
   watch(openBriefing,id=>{if(enabled&&id)return showBrief()})
-  watch(briefingUpdate,()=>{if(enabled)return list()})
+  watch(briefingUpdate,async data=>{
+    if(enabled)await list()
+    if(cid.value!==data.chat)return
+    const updated=await api('chat/'+data.chat)
+    if(cid.value===data.chat&&turns.value[0]?.brief&&updated.turns[0])Object.assign(turns.value[0],updated.turns[0])
+  })
   Vue.onActivated(async()=>{
     enabled=true
     loading.value=true
@@ -286,7 +321,8 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
     try{const msg=await api('chat/'+id+'/progress');if(cid.value===id&&msg)status.value=msg}catch{}
   },1500)})
   onUnmounted(()=>clearInterval(timer))
-  return {today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
+  const reopenBrief=()=>window.dispatchEvent(new Event('open-briefing'))
+  return {reopenBrief,today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
 },template:`
 <div class="chatShell">
 <div class="chatGrid" :class="{collapsed}">
@@ -305,6 +341,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  <template v-if="editing===cid&&cid"><input v-model="editName" maxlength="60" @keydown.enter="rename"><button @click="rename">保存</button><button @click="editing=''">取消</button></template>
  <template v-else><b class="grow">{{title}}</b><button title="重命名" @click="editing=cid;editName=title"><ico n="Pencil"/></button>
  <button :disabled="!!wait" title="删除对话" @click="remove"><ico n="Trash2"/></button></template>
+ <button class="customize" @click="reopenBrief" title="今日简报"><ico n="Sun"/>今日简报</button>
  <button class="customize" :disabled="!prefs" @click="customize" title="输出偏好"><ico n="SlidersHorizontal"/>输出偏好</button>
 </div>
 <div class="chatFeed" ref="feed" aria-live="polite">
@@ -334,7 +371,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
      <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
      <button v-if="x.kind==='ddl'" :disabled="!!wait" @click="read(x)">读附件</button>
    </div></div>
-   <button v-if="r.local&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>
+   <button v-if="r.local&&!r.brief?.summary&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>
   </div>
  </div>
  <template v-if="wait"><div class="me">{{wait.text}}</div><div class="assistantLine"><ico n="Sparkles"/>{{status}}<span class="thinking">•••</span></div></template>
@@ -360,7 +397,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  <div class="line"><button type="button" @click="panel=''">取消</button><div class="grow"></div><button class="primary" :disabled="!!wait||(panel==='read'&&!selected)">{{panel==='study'?'生成计划':panel==='read'?'读取作业':'开始检索'}}</button></div></form>
  <div v-else class="line chatInput"><textarea rows="2" v-model="draft" maxlength="5000" @keydown="key" placeholder="输入问题或继续追问，Shift + Enter 换行" ref="input"></textarea>
  <button title="发送消息" class="primary" :disabled="!draft.trim()||!!wait||loading" @click="send(draft)"><ico n="ArrowUp"/></button></div>
- <p v-if="cfg">{{share?'本会话会将提问、近期对话和相关检索片段（含邮件摘要）发送至设置的模型。':'模型接收提问和近期聊天。本地邮件、日记与附件默认不发给模型。'}}</p>
+ <p v-if="cfg">{{share?'本会话会将提问、近期对话和相关检索片段（含邮件摘要）发送至设置的模型。':'本次对话仅发送提问和近期聊天。早间简报的数据共享由工作台设置单独控制。'}}</p>
  <p v-else>本地工具可直接使用。<button class="detailsLink" @click="go('SettingsPage')">配置 AI 以使用自然语言对话</button></p>
 </div>
 </div></div>

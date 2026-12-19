@@ -120,6 +120,17 @@ main:has(.chatShell){padding-bottom:18px}
 .morningActions{border-top:1px solid var(--border)}
 .morningBox .red{padding:0 24px 12px}
 .briefGrid{display:grid;gap:14px;align-items:start}
+.briefLead{font-size:15px;font-weight:500;color:#194c47;margin:0 0 14px;overflow-wrap:anywhere}
+.briefProgress{position:fixed;bottom:26px;right:28px;z-index:19;background:#183c37;color:white;padding:12px 18px;border-radius:13px;box-shadow:0 5px 20px #15343322;display:flex;align-items:center;gap:10px;pointer-events:none}
+.briefSummary,.briefFallback{padding:14px 17px;margin-bottom:14px;border:1px solid #cfe6df;border-radius:14px;background:#eaf6f2;overflow-wrap:anywhere}
+.briefSummary>div{display:flex;align-items:center;color:#09675c;gap:7px;font-weight:600}
+.briefSummary small,.briefGrid h3 small{margin-left:auto;font-weight:400;color:#496b65;font-size:12px}
+.briefSummary p{margin:6px 0 0;color:#203e3c;font-size:14px;line-height:1.75}
+.briefFallback{padding:9px 14px;font-size:13px;color:#495c65;background:#eff3f5;border-color:#dfe8eb}
+.briefRank{display:inline-block;border-radius:6px;background:#e8f0fc;color:#325e91;padding:1px 7px;margin:0 7px 3px 0}
+.briefRank[data-level="高"]{background:#ffebe8;color:#ad3226}
+.briefRank[data-level="中"]{background:#fff2d6;color:#8a5007}
+.briefItem span span.briefReason{color:#2b5450;line-height:1.55;margin-top:5px}
 .morningBox .briefGrid{grid-template-columns:1fr 1fr}
 .briefGrid section{margin:0;padding:15px 18px;border-radius:14px}
 .briefGrid h3{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:6px;color:#365775}
@@ -137,6 +148,11 @@ main:has(.chatShell){padding-bottom:18px}
 .briefGrid section:nth-child(2) small{color:#08796d}
 .briefGrid section:nth-child(3) small{color:#99591d}
 .morningBox .briefGrid section:nth-child(3){grid-column:1/-1}
+@media(min-width:731px){
+ .morningBox .briefGrid section:nth-child(3){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:20px;align-items:start}
+ .morningBox .briefGrid section:nth-child(3) h3{grid-column:1/-1}
+ .morningBox .briefGrid section:nth-child(3) .briefItem{border-top:1px solid #e9efef}
+}
 .briefNote{display:block;margin:12px 0 0;font-size:12px;color:#52686d}
 @media(max-width:730px){
  .morningBox .briefGrid{grid-template-columns:1fr}

@@ -36,7 +36,9 @@ app.component('SettingsPage',{setup(){
 <section><h2><ico n="Sparkles"/>AI 助手</h2>
 <label>Base URL<input type="url" required v-model.trim="state.config.llm_url"></label>
 <div class="two"><label>API Key<input type="password" autocomplete="off" v-model.trim="state.config.llm_key"></label>
-<label>模型名称<input required v-model.trim="state.config.model"></label></div></section>
+<label>模型名称<input required v-model.trim="state.config.model"></label></div>
+<label><input type="checkbox" v-model="state.config.ai_briefing">用此模型生成早间简报并排列优先级</label>
+<p>每日首次生成和手动更新时，会向此模型发送昨日日记节选、邮件主题和摘要、日程、作业及待跟进事项。关闭后只在本机整理。</p></section>
 </div>
 <section><h2><ico n="Bell"/>同步与提醒</h2>
 <button type="button" :disabled="syncing" @click="sync"><ico n="RefreshCw"/>{{syncing?'同步中…':'立即同步所有数据'}}</button>
