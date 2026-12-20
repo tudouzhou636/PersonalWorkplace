@@ -1,13 +1,19 @@
-"""Local inbox API. No server-side message mutations."""
+"""Local inbox API with explicit single and batch read-state actions."""
+import imaplib
+import json
 import re
+import secrets
+import threading
+import time
 import webbrowser
 from datetime import date,datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt
 
+from .. import config_manager as cm
 from ..database import db,rows,now,midnight,TZ
 from ..fetchers import mail
 
@@ -45,7 +51,7 @@ class Login(BaseModel):
 def accounts():
     return dict(hosts=mail.HOSTS,busy=mail.guard.locked(),accounts=rows("""
         SELECT a.id,address,username,host,port,synced,error,more,
-          (SELECT count(*) FROM mail_messages WHERE account=a.id AND unread=1) unread
+          (SELECT count(*) FROM mail_messages WHERE account=a.id AND coalesce(local_unread,unread)=1) unread
         FROM mail_accounts a ORDER BY id"""))
 
 
@@ -109,14 +115,15 @@ def sync(account:int=0,older:bool=False):
     return accounts()
 
 
-Folder=Literal['all','unread','important','todo','done','today']
-COLUMNS='m.id,account,address,received,sender,subject,snippet,unread,important,todo,done,truncated'
+Folder=Literal['all','unread','server_unread','important','todo','done','today']
+COLUMNS='''m.id,account,address,received,sender,subject,snippet,coalesce(m.local_unread,m.unread) AS unread,
+           m.unread AS server_unread,important,todo,done,truncated'''
 FROM=' FROM mail_messages m JOIN mail_accounts a ON a.id=m.account '
-FILTER={'all':'1','unread':'unread=1','important':'important=1','todo':'todo=1 AND done=0','done':'done=1'}
+FILTER={'all':'1','unread':'coalesce(m.local_unread,m.unread)=1','server_unread':'m.unread=1',
+        'important':'important=1','todo':'todo=1 AND done=0','done':'done=1'}
 
 
-@router.get('/messages')
-def messages(account:int=0,folder:Folder='all',q:str='',offset:int=Query(0,ge=0)):
+def matching(account,folder,q):
     start=midnight(now().date())
     test=FILTER.get(folder,f'received>={start} AND received<{start+86400}')
     clause=FROM+'WHERE (?=0 OR account=?) AND '+test
@@ -124,6 +131,12 @@ def messages(account:int=0,folder:Folder='all',q:str='',offset:int=Query(0,ge=0)
     if q.strip():
         clause+=" AND instr(lower(subject||' '||sender||' '||body), lower(?))>0"
         params.append(q.strip())
+    return clause,params
+
+
+@router.get('/messages')
+def messages(account:int=0,folder:Folder='all',q:str='',offset:int=Query(0,ge=0)):
+    clause,params=matching(account,folder,q)
     return dict(total=rows('SELECT count(*) n'+clause,params)[0]['n'],
                 items=rows('SELECT '+COLUMNS+clause+' ORDER BY received DESC,m.id DESC LIMIT 60 OFFSET ?',params+[offset]))
 
@@ -181,6 +194,155 @@ def preview(key:int,index:int):
             data=data.decode('gb18030','replace').encode()
     return Response(data,media_type='application/octet-stream',
                     headers={'X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'})
+
+
+class ReadState(BaseModel):
+    scope:Literal['local','server']
+    read:StrictBool
+
+
+@router.put('/messages/{key}/read')
+def set_read(key:int,change:ReadState):
+    unread=int(not change.read)
+    if change.scope=='local':
+        with db() as c:
+            c.execute('UPDATE mail_messages SET local_unread=NULLIF(?,unread) WHERE id=?',(unread,key))
+        return detail(key)
+    if not mail.guard.acquire(blocking=False):
+        raise HTTPException(409,'邮箱正在同步，请稍后再修改原邮箱。')
+    try:
+        data=rows('SELECT a.host,a.port,a.username,a.credential,m.uid,m.validity'+FROM+'WHERE m.id=?',(key,))
+        if not data:
+            raise HTTPException(404,'本机未找到这封邮件，请重新同步。')
+        try:
+            mail.set_seen(data[0],change.read)
+        except (PermissionError,imaplib.IMAP4.readonly):
+            raise HTTPException(403,'原邮箱未允许或未保存已读状态。可以仅在本机标记。') from None
+        except LookupError:
+            raise HTTPException(409,'邮件已移动或收件箱索引已变化，请重新同步。') from None
+        except Exception:
+            raise HTTPException(502,'未能确认原邮箱状态，本机标记已保留。请同步后核对或检查 IMAP 权限。') from None
+        with db() as c:
+            c.execute('UPDATE mail_messages SET unread=?,local_unread=NULL WHERE id=?',(unread,key))
+        return detail(key)
+    finally:
+        mail.guard.release()
+
+
+class BatchRead(BaseModel):
+    scope:Literal['local','server']
+    target:Literal['selected','matching']
+    ids:list[StrictInt]=Field(default_factory=list)
+    account:int=Field(default=0,ge=0)
+    folder:Folder='all'
+    q:str=''
+
+
+# Short-lived, single-use previews. No IMAP passwords or message text are stored here.
+previews={}
+preview_lock=threading.Lock()
+
+
+def batch_error(exc):
+    if isinstance(exc,(PermissionError,imaplib.IMAP4.readonly)):
+        return '原邮箱拒绝写入，可改用仅本机。'
+    if isinstance(exc,LookupError):
+        return '收件箱或账号已变化，请重新同步。'
+    return '无法确认邮箱状态，请同步后核对。'
+
+
+@router.post('/read-batch/preview')
+def preview_read(change:BatchRead):
+    selected=change.target=='selected'
+    if selected!=bool(change.ids):
+        raise HTTPException(422,'请选择邮件或明确选择全部。')
+    clause,params=matching(change.account,change.folder,change.q)
+    if selected:
+        clause+=' AND m.id IN (SELECT value FROM json_each(?))'
+        params.append(json.dumps(change.ids))
+    server=change.scope=='server'
+    whole=not selected and change.folder=='all' and not change.q.strip()
+    clause+=' AND (m.unread=1 OR m.local_unread=1)' if server else ' AND coalesce(m.local_unread,m.unread)=1'
+    targets={}
+    for r in rows('SELECT m.id,m.account,m.uid,m.validity'+clause,params):
+        targets.setdefault(r['account'],{}).setdefault(r['validity'],set()).add(r['uid'] if server else r['id'])
+    summary=[]
+    plan=[]
+    columns='*' if server and whole else 'id,address'
+    for a in rows('SELECT '+columns+' FROM mail_accounts WHERE ?=0 OR id=? ORDER BY id',(change.account,change.account)):
+        epochs=targets.get(a['id'],{})
+        error=''
+        try:
+            if len(epochs)>1:
+                raise LookupError()
+            epoch,ids=next(iter(epochs.items()),(None,set()))
+            if whole and server:
+                live,unseen=mail.unseen_uids(a)
+                if epoch is not None and epoch!=live:
+                    raise LookupError()
+                epoch=live
+                ids.update(unseen)
+        except Exception as exc:
+            error=batch_error(exc)
+            ids=set()
+        if ids:
+            plan.append((a['id'],a['address'],epoch,sorted(ids)))
+        if ids or error or whole:
+            summary.append(dict(address=a['address'],count=len(ids),error=error))
+    token=''
+    if plan:
+        token=secrets.token_urlsafe(24)
+        with preview_lock:
+            t=time.monotonic()
+            for key in list(previews):
+                if previews[key][0]<=t:
+                    previews.pop(key)
+            while len(previews)>=12:
+                previews.pop(next(iter(previews)))
+            previews[token]=(t+300,cm.DATA,server,plan)
+    return dict(token=token,accounts=summary,total=sum(r['count'] for r in summary))
+
+
+@router.post('/read-batch/confirm/{token}')
+def confirm_read(token:str):
+    with preview_lock:
+        preview=previews.get(token)
+        if not preview or preview[0]<=time.monotonic() or preview[1]!=cm.DATA:
+            raise HTTPException(409,'本次确认已过期，请重新选择。')
+        _,_,server,plan=preview
+        if server and not mail.guard.acquire(blocking=False):
+            raise HTTPException(409,'邮箱正在同步，请稍后再次确认。')
+        previews.pop(token)
+    results=[]
+    try:
+        for key,address,epoch,ids in plan:
+            count=0
+            error=''
+            try:
+                if server:
+                    account=rows('SELECT * FROM mail_accounts WHERE id=? AND address=?',(key,address))
+                    if not account:
+                        raise LookupError()
+                    for verified in mail.seen_batches(account[0],epoch,ids):
+                        with db() as c:
+                            c.execute('''UPDATE mail_messages SET unread=0,local_unread=NULL
+                                WHERE account=? AND validity=? AND uid IN (SELECT value FROM json_each(?))''',
+                                (key,epoch,json.dumps(verified)))
+                        count+=len(verified)
+                else:
+                    with db() as c:
+                        count=c.execute('''UPDATE mail_messages SET local_unread=NULLIF(0,unread)
+                            WHERE account=? AND validity=? AND id IN (SELECT value FROM json_each(?))''',
+                            (key,epoch,json.dumps(ids))).rowcount
+                if count<len(ids):
+                    error='部分邮件已移动或未确认，请同步后核对。'
+            except Exception as exc:
+                error=batch_error(exc)
+            results.append(dict(address=address,count=count,failed=len(ids)-count,error=error))
+    finally:
+        if server:
+            mail.guard.release()
+    return dict(accounts=results,total=sum(r['count'] for r in results),failed=sum(r['failed'] for r in results))
 
 
 class Mark(BaseModel):

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from backend import config_manager as cm
 from backend.app import create,secret
-from backend.database import rows,now
+from backend.database import db,rows,now
 from backend.fetchers import mail
 from backend.routers import chat
 
@@ -85,6 +85,48 @@ class Inbox:
         pass
 
 
+class WritableInbox(Inbox):
+    stores=[]
+    deny=False
+    missing=False
+    writable=True
+    unseen=b'2 3 501'
+    omit=set()
+
+    def select(self,name,readonly):
+        self.readonly=readonly
+        assert name=='INBOX'
+        return 'OK',[b'3']
+
+    def response(self,name):
+        if name=='PERMANENTFLAGS':
+            return name,[b'(\\Seen \\Flagged)' if self.writable else b'(\\Flagged)']
+        return super().response(name)
+
+    def uid(self,cmd,ids,fields,*args):
+        if cmd=='SEARCH' and fields=='UNSEEN':
+            assert self.readonly
+            return 'OK',[self.unseen]
+        if cmd=='STORE':
+            assert not self.readonly
+            self.stores.append((self.host,ids,fields,args))
+            if self.deny:
+                return 'NO',[b'private error']
+            if self.missing:
+                return 'OK',[None]
+            self.updated=(ids,fields=='+FLAGS.SILENT')
+            return 'OK',[None]
+        if not self.readonly:
+            assert cmd=='FETCH' and fields=='(UID FLAGS)'
+            if self.missing:
+                return 'OK',[None]
+            assert self.updated[0]==ids
+            flags=b'\\Seen \\Flagged' if self.updated[1] else b'\\Flagged'
+            return 'OK',[b'1 (UID '+uid.encode()+b' FLAGS ('+flags+b'))'
+                         for uid in ids.split(',') if int(uid) not in self.omit]
+        return super().uid(cmd,ids,fields)
+
+
 class MailTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
@@ -98,6 +140,7 @@ class MailTests(unittest.TestCase):
         Inbox.seen=False
         Inbox.epoch=44
         Inbox.commands.clear()
+        WritableInbox.stores.clear()
 
     def login(self,address='course@sjtu.edu.cn'):
         return self.c.post('/api/mail/accounts',json=dict(address=address,password='demo-pass'))
@@ -130,6 +173,167 @@ class MailTests(unittest.TestCase):
         self.c.delete('/api/mail/accounts/1')
         self.assertEqual(self.c.get(path).status_code,404)
         self.assertEqual(self.c.get('/api/mail/messages').json()['total'],6)
+
+    def test_local_read_persists_and_tracks_server_after_convergence(self):
+        self.login()
+        self.refresh()
+        item=self.c.get('/api/mail/messages?folder=unread').json()['items'][0]
+        path=f"/api/mail/messages/{item['id']}/read"
+        before=len(Inbox.commands)
+        changed=self.c.put(path,json=dict(scope='local',read=True)).json()
+        self.assertEqual((changed['unread'],changed['server_unread']),(0,1))
+        self.assertEqual(len(Inbox.commands),before)
+        create()
+        self.refresh()
+        self.assertEqual(self.c.get('/api/mail/accounts').json()['accounts'][0]['unread'],1)
+        self.assertEqual(self.c.get('/api/mail/messages?folder=unread').json()['total'],1)
+        self.assertEqual(self.c.get('/api/mail/messages?folder=server_unread').json()['total'],2)
+        Inbox.seen=True
+        self.refresh()
+        self.assertEqual(rows('SELECT local_unread FROM mail_messages WHERE id=?',(item['id'],))[0]['local_unread'],None)
+        Inbox.seen=False
+        self.refresh()
+        self.assertEqual(self.c.get('/api/mail/messages?folder=unread').json()['total'],2)
+
+    def test_remote_changes_one_uid_and_can_reverse(self):
+        self.login()
+        self.login('other@qq.com')
+        self.refresh()
+        key=rows('SELECT id FROM mail_messages WHERE account=1 AND uid=3')[0]['id']
+        path=f'/api/mail/messages/{key}/read'
+        self.c.put(path,json=dict(scope='local',read=True)).raise_for_status()
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox):
+            for read in [True,False]:
+                item=self.c.put(path,json=dict(scope='server',read=read)).json()
+                self.assertEqual((item['unread'],item['server_unread']),(int(not read),int(not read)))
+                self.assertTrue(item['todo'])
+                self.assertEqual(self.c.get('/api/mail/messages?folder=unread&account=2').json()['total'],2)
+        self.assertEqual(WritableInbox.stores,[
+            ('mail.sjtu.edu.cn','3','+FLAGS.SILENT',(r'(\Seen)',)),
+            ('mail.sjtu.edu.cn','3','-FLAGS.SILENT',(r'(\Seen)',))])
+
+    def test_server_mark_fails_closed(self):
+        self.login()
+        self.refresh()
+        key=rows('SELECT id FROM mail_messages WHERE uid=3')[0]['id']
+        path=f'/api/mail/messages/{key}'
+        self.c.put(path+'/read',json=dict(scope='local',read=True)).raise_for_status()
+        def change():
+            return self.c.put(path+'/read',json=dict(scope='server',read=True))
+        self.assertEqual(self.c.put(path+'/read',json=dict(read=True)).status_code,422)
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox):
+            with mail.guard:
+                self.assertEqual(change().status_code,409)
+            with patch.object(WritableInbox,'epoch',45):
+                self.assertEqual(change().status_code,409)
+            with patch.object(WritableInbox,'writable',False):
+                self.assertEqual(change().status_code,403)
+            self.assertFalse(WritableInbox.stores)
+            with patch.object(WritableInbox,'deny',True):
+                r=change()
+                self.assertEqual(r.status_code,403)
+                self.assertNotIn('private error',r.text)
+            with patch.object(WritableInbox,'missing',True):
+                self.assertEqual(change().status_code,409)
+        item=self.c.get(path).json()
+        self.assertEqual((item['unread'],item['server_unread']),(0,1))
+
+    def batch_preview(self,scope='local',target='matching',**kwargs):
+        result=self.c.post('/api/mail/read-batch/preview',json=dict(scope=scope,target=target,**kwargs))
+        result.raise_for_status()
+        return result.json()
+
+    def batch_apply(self,plan):
+        return self.c.post('/api/mail/read-batch/confirm/'+plan['token'])
+
+    def test_batch_local_all_pages_scope_and_snapshot(self):
+        self.login()
+        self.login('other@qq.com')
+        self.refresh()
+        with db() as c:
+            c.executemany("INSERT INTO mail_messages(account,validity,uid,subject,sender,body,unread) VALUES(1,44,?,'材料','A','B',1)",
+                          [(uid,) for uid in range(10,85)])
+        before=len(Inbox.commands)
+        self.assertEqual(len(self.c.get('/api/mail/messages?account=1').json()['items']),60)
+        plan=self.batch_preview(account=1,q='材料')
+        self.assertEqual(plan['total'],75)
+        with db() as c:
+            c.execute("INSERT INTO mail_messages(account,validity,uid,subject,sender,body,unread) VALUES(1,44,90,'材料','A','B',1)")
+        self.assertEqual(self.batch_apply(plan).json()['total'],75)
+        self.assertEqual(self.batch_apply(plan).status_code,409)
+        self.assertEqual(self.batch_preview(account=1)['total'],3)
+        all_plan=self.batch_preview()
+        self.assertEqual(all_plan['total'],5)
+        self.assertEqual(self.batch_apply(all_plan).json()['total'],5)
+        self.assertEqual(self.batch_preview()['total'],0)
+        self.assertEqual(self.c.get('/api/mail/messages?folder=server_unread').json()['total'],80)
+        self.assertEqual(len(Inbox.commands),before)
+
+    def test_batch_selected_filtered_and_missing_ids(self):
+        self.login()
+        self.login('other@qq.com')
+        self.refresh()
+        ids=[r['id'] for r in rows('SELECT id FROM mail_messages WHERE unread=1')]
+        self.assertEqual(self.c.post('/api/mail/read-batch/preview',
+                         json=dict(scope='server',target='selected',ids=[])).status_code,422)
+        plan=self.batch_preview('local','selected',account=1,ids=ids+ids+[999],folder='todo')
+        self.assertEqual(plan['total'],1)
+        self.assertEqual(self.batch_apply(plan).json()['total'],1)
+        self.assertEqual(self.batch_preview()['total'],3)
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox):
+            plan=self.batch_preview('server','selected',ids=ids)
+            self.assertEqual(plan['total'],4)
+            self.assertFalse(WritableInbox.stores)
+            with mail.guard:
+                self.assertEqual(self.batch_apply(plan).status_code,409)
+            self.assertEqual(self.batch_apply(plan).json()['total'],4)
+        self.assertEqual({x[0] for x in WritableInbox.stores},{'imap.qq.com','mail.sjtu.edu.cn'})
+        self.assertTrue(all(x[1:]==('2,3','+FLAGS.SILENT',(r'(\Seen)',)) for x in WritableInbox.stores))
+        self.assertEqual(self.batch_preview()['total'],0)
+
+    def test_batch_server_includes_uncached_but_not_new_arrivals(self):
+        self.login()
+        self.refresh()
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox):
+            plan=self.batch_preview('server')
+            self.assertEqual(plan['total'],3)
+            self.assertFalse(WritableInbox.stores)
+            with patch.object(WritableInbox,'unseen',b'2 3 501 502'),patch.object(WritableInbox,'omit',{2}):
+                result=self.batch_apply(plan).json()
+        self.assertEqual((result['total'],result['failed']),(2,1))
+        self.assertEqual(WritableInbox.stores[0][1],'2,3,501')
+        self.assertEqual(rows('SELECT uid FROM mail_messages WHERE unread=1'),[dict(uid=2)])
+
+    def test_batch_server_chunking_and_reject_changed_mailbox(self):
+        self.login()
+        self.refresh()
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox),patch.object(
+                WritableInbox,'unseen',' '.join(map(str,range(2,405))).encode()):
+            plan=self.batch_preview('server')
+            with patch.object(WritableInbox,'epoch',55):
+                self.assertEqual(self.batch_apply(plan).json()['failed'],403)
+            self.assertFalse(WritableInbox.stores)
+            self.assertEqual(self.batch_apply(self.batch_preview('server')).json()['total'],403)
+        self.assertEqual([len(x[1].split(',')) for x in WritableInbox.stores],[200,200,3])
+
+    def test_batch_preview_expiry_and_partial_account_error(self):
+        self.login()
+        self.login('other@qq.com')
+        self.refresh()
+        with patch.object(mail.imaplib,'IMAP4_SSL',WritableInbox):
+            expired=self.batch_preview('server')
+            from backend.routers import mail as routes
+            with patch.object(routes.time,'monotonic',return_value=routes.time.monotonic()+301):
+                self.assertEqual(self.batch_apply(expired).status_code,409)
+            self.assertFalse(WritableInbox.stores)
+            with patch.object(mail,'unseen_uids',side_effect=[OSError('private'),(44,{2,3})]):
+                partial=self.batch_preview('server')
+            self.assertEqual(partial['total'],2)
+            self.assertTrue(partial['accounts'][0]['error'])
+            self.assertNotIn('private',str(partial))
+            self.assertEqual(self.batch_apply(partial).json()['total'],2)
+            self.assertEqual([x[0] for x in WritableInbox.stores],['imap.qq.com'])
+        self.assertEqual(self.batch_preview(account=1)['total'],2)
 
     def test_guide_links(self):
         with patch('backend.routers.mail.webbrowser.open',return_value=True) as opener:
@@ -202,6 +406,47 @@ class MailTests(unittest.TestCase):
         Inbox.epoch=45
         self.refresh()
         self.assertEqual(rows('SELECT DISTINCT validity FROM mail_messages'),[{'validity':45}])
+
+    def test_imap_wire_seen_only(self):
+        import imaplib
+        import socket
+        import threading
+        client,server=socket.socketpair()
+        client.settimeout(8)
+        server.settimeout(8)
+        commands=[]
+        def respond():
+            with server,server.makefile('rb') as f:
+                server.sendall(b'* OK local IMAP\r\n')
+                for line in f:
+                    tag,cmd=line.rstrip().split(b' ',1)
+                    commands.append(b'LOGIN' if cmd.startswith(b'LOGIN') else cmd)
+                    if cmd==b'CAPABILITY':
+                        server.sendall(b'* CAPABILITY IMAP4rev1\r\n')
+                    elif cmd.startswith(b'SELECT'):
+                        server.sendall(b'* 1 EXISTS\r\n* OK [UIDVALIDITY 44] valid\r\n'
+                                       b'* OK [PERMANENTFLAGS (\\Flagged \\Seen)] flags\r\n')
+                    elif cmd.startswith(b'UID FETCH'):
+                        server.sendall(b'* 1 FETCH (FLAGS (\\Flagged \\Seen) UID 3)\r\n')
+                    elif cmd==b'LOGOUT':
+                        server.sendall(b'* BYE bye\r\n'+tag+b' OK bye\r\n')
+                        break
+                    server.sendall(tag+b' OK complete\r\n')
+        class Local(imaplib.IMAP4):
+            def _create_socket(self,timeout):
+                return client
+        self.login()
+        self.refresh()
+        key=rows('SELECT id FROM mail_messages WHERE uid=3')[0]['id']
+        t=threading.Thread(target=respond,daemon=True)
+        t.start()
+        with patch.object(mail.imaplib,'IMAP4_SSL',lambda *args,**kwargs:Local()):
+            result=self.c.put(f'/api/mail/messages/{key}/read',json=dict(scope='server',read=True))
+        t.join(2)
+        self.assertEqual(commands,[b'CAPABILITY',b'LOGIN',b'SELECT INBOX',
+                                   b'UID STORE 3 +FLAGS.SILENT (\\Seen)',b'UID FETCH 3 (UID FLAGS)',b'LOGOUT'])
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertFalse(result.json()['server_unread'])
 
     def test_imap_wire_is_readonly(self):
         # Exercise the real imaplib command generator and response parser without a network mailbox.

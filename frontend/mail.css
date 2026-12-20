@@ -7,7 +7,7 @@
 .mailNav button{background:transparent;border:0;justify-content:flex-start;text-align:left;gap:9px;padding:9px;font-size:13px;color:#435860}
 .mailNav>button{width:100%;margin:2px 0}
 .mailNav button:hover,.mailRows button:hover,.digestItem:hover{background:#f3f8f7;color:var(--accent)}
-.mailNav .active,.mailRows button.selected,.mailNav .addMail{background:#e1f3ee;color:#09695d}
+.mailNav .active,.mailRow.selected,.mailNav .addMail{background:#e1f3ee;color:#09695d}
 .mailNav svg,.mailActions svg{width:16px;height:16px}
 .mailAcct{display:flex;align-items:center;margin:3px 0}
 .mailAcct>button:first-child{flex:1}
@@ -20,7 +20,32 @@
 .mailSearch input{font-size:13px}
 .mailRows{flex:1}
 .mailRows button,.digestItem{display:block;text-align:left;white-space:normal;border:0;border-radius:0;width:100%;padding:14px;border-bottom:1px solid #e7eded;overflow-wrap:anywhere}
-.mailRows button.selected{box-shadow:inset 3px 0 var(--accent)}
+.mailRow{display:flex;align-items:stretch;border-bottom:1px solid #e7eded}
+.mailRow.selected{box-shadow:inset 3px 0 var(--accent)}
+.mailRow.checked{background:#ecf7f4}
+.mailRow>button{min-width:0;flex:1;border-bottom:0;padding-left:0;background:transparent;color:inherit}
+.mailRow>label{cursor:pointer;padding:15px 10px 0 13px;margin:0}
+.mailRow input[type=checkbox],.batchBar input[type=checkbox]{width:15px;height:15px;cursor:pointer;margin:0}
+.batchBar,.batchBar label,.batchModes,.batchFoot,.batchCounts>div{display:flex;align-items:center;gap:8px}
+.batchBar{padding:0 0 10px;gap:4px;flex-wrap:wrap}
+.batchBar label{margin:0;cursor:pointer;font-size:12px;white-space:nowrap}
+.batchBar button{font-size:12px;padding:4px 8px}
+.batchBar .markBatch{margin-left:auto;background:#edf7f4;color:#07665b;border-color:#d3eae4;font-weight:600}
+.batchBar .markBatch:hover{background:#d8eee7}
+.batchBar .clearChecks{padding:2px;border:0;color:var(--muted)}
+.clearChecks svg{width:14px;height:14px}
+.batchDialog{border:0;border-radius:18px;padding:24px;color:var(--ink);width:min(460px,94vw);max-height:90vh;box-shadow:0 16px 78px #15383935;overflow-wrap:anywhere}
+.batchDialog::backdrop{background:#122f3b55}
+.batchDialog h2{font-size:19px;margin-bottom:4px}
+.batchModes{margin:17px 0 10px}
+.batchModes button{flex:1;font-size:14px}
+.batchModes button.active,.batchModes button.active:hover{background:#086e61;color:#fff;border-color:#086e61}
+.batchModes svg{width:17px}
+.batchDialog .remoteHint{color:#874a1d}
+.batchCounts{background:#f4f8f8;border-radius:10px;padding:10px 14px;max-height:28vh;overflow:auto;margin:14px 0}
+.batchCounts>div{justify-content:space-between;padding:4px 0;font-size:13px}
+.batchCounts b{flex:none;color:#12695e}
+.batchFoot{justify-content:flex-end;margin-top:18px}
 .mailRows .line{gap:6px;margin-bottom:4px}
 .mailRows small{font-size:12px}
 .mailRows i{width:7px;height:7px;background:#178cce;border-radius:50%}
@@ -28,6 +53,15 @@
 .mailStar{color:#bb770d}
 .mailTag{display:inline-block;margin-top:7px;font-size:11px;border-radius:5px;padding:1px 7px;background:#fff0dc;color:#a25311}
 .mailTag.handled{background:var(--soft);color:var(--accent)}
+.mailTag.localFlag{color:#335e91;background:#eaf2fc}
+.mailTag+.mailTag{margin-left:6px}
+.readActions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.readActions>div{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.readActions small{font-size:12px;color:#526571}
+.readActions button{font-size:13px;padding:6px 10px}
+.readActions svg{width:16px;height:16px}
+.readActions>div:first-child button{color:#086b60;background:#e7f5f1;border-color:#c5e4dc}
+.readActions>div:first-child button:hover{background:#d6eee7}
 .mailReader{padding:clamp(14px,2vw,32px);overflow-wrap:anywhere}
 .mailReader h2{display:block;font-size:21px;margin:10px 0}
 .mailActions button{font-size:13px;padding:6px 9px}

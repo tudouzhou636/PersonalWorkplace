@@ -84,3 +84,5 @@ def init():
         """)
         if 'location' not in {r['name'] for r in c.execute('PRAGMA table_info(schedule)')}:
             c.execute("ALTER TABLE schedule ADD COLUMN location TEXT NOT NULL DEFAULT ''")
+        if 'local_unread' not in {r['name'] for r in c.execute('PRAGMA table_info(mail_messages)')}:
+            c.execute('ALTER TABLE mail_messages ADD COLUMN local_unread INTEGER')

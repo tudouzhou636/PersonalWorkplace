@@ -36,7 +36,13 @@ app.component('Mail',{setup(){
   const accounts=ref([]),hosts=ref({}),account=ref(0),folder=ref('all'),q=ref('')
   const items=ref([]),total=ref(0),message=ref(null),digest=ref(null),busy=ref(false),loading=ref(true)
   const form=ref(null),err=ref(''),connecting=ref(false),background=ref(false)
-  const folders={all:['Inbox','收件箱'],today:['CalendarDays','今日收到'],unread:['Mail','原箱未读'],important:['Star','重要邮件'],todo:['ListChecks','待办邮件'],done:['Check','已处理']}
+  const updating=ref(false)
+  const checks=ref([]),batchBox=ref(null),batch=ref(null)
+  const allLoaded=computed(()=>items.value.length>0&&items.value.every(m=>checks.value.includes(m.id)))
+  function toggleLoaded(){
+    checks.value=allLoaded.value?[]:items.value.map(m=>m.id)
+  }
+  const folders={all:['Inbox','收件箱'],today:['CalendarDays','今日收到'],unread:['Mail','本机未读'],server_unread:['Cloud','原箱未读'],important:['Star','重要邮件'],todo:['ListChecks','待办邮件'],done:['Check','已处理']}
   const current=computed(()=>accounts.value.find(a=>a.id===account.value))
   const preset=computed(()=>hosts.value[form.value?.address.split('@').pop().toLowerCase()])
   const domain=computed(()=>form.value?.address.split('@').pop().toLowerCase())
@@ -56,14 +62,17 @@ app.component('Mail',{setup(){
       const data=await api('mail/messages?'+new URLSearchParams({account:account.value,folder:folder.value,q:q.value,offset:more?items.value.length:0}))
       if(token!==serial)return
       items.value=more?items.value.concat(data.items):data.items
+      if(!more)checks.value=checks.value.filter(id=>data.items.some(m=>m.id===id))
       total.value=data.total
     }finally{if(token===serial)loading.value=false}
   }
   function navigate(id,kind){
+    checks.value=[]
     account.value=id;folder.value=kind;reader++;message.value=null;digest.value=null
     q.value='';items.value=[];clearTimeout(timer);return list()
   }
   function search(){
+    checks.value=[];loading.value=true
     clearTimeout(timer);serial++;reader++;message.value=null;digest.value=null
     timer=setTimeout(()=>list().catch(e=>say(e.message)),200)
   }
@@ -92,6 +101,51 @@ app.component('Mail',{setup(){
     const data=await api('mail/messages/'+m.id,'PUT',{field,value:!m[field]})
     if(message.value?.id===m.id)message.value=data
     await list()
+  }
+  async function changeRead(scope){
+    const m=message.value
+    if(!m||updating.value)return
+    const remote=scope==='server',read=!!(remote?m.server_unread:m.unread)
+    const state=read?'已读':'未读'
+    if(remote&&!confirm('确认将这封邮件在原邮箱和工作台都标为'+state+'？\n\n'+m.address+'\n'+m.subject+'\n\n其他设备同步后也会看到此变化。'))return
+    updating.value=true
+    try{
+      const data=await api('mail/messages/'+m.id+'/read','PUT',{scope,read})
+      if(message.value?.id===m.id)message.value=data
+      await Promise.all([info(),list()])
+      say(remote?'原邮箱和工作台均已标为'+state:'工作台已标为'+state+'，原邮箱未改动')
+    }catch(e){say(e.message)}finally{updating.value=false}
+  }
+  async function openBatch(){
+    const target=checks.value.length?'selected':'matching'
+    batch.value={target,ids:[...checks.value],account:account.value,folder:folder.value,q:q.value.trim(),
+      scope:'local',waiting:false,saving:false,plan:null,error:'',result:null}
+    await nextTick()
+    batchBox.value.showModal()
+    await previewBatch('local')
+  }
+  async function previewBatch(scope){
+    const b=batch.value
+    b.scope=scope;b.waiting=true;b.plan=null;b.error=''
+    try{
+      const {target,ids,account,folder,q}=b
+      b.plan=await api('mail/read-batch/preview','POST',{scope,target,ids,account,folder,q})
+    }catch(e){b.error=e.message}finally{b.waiting=false}
+  }
+  async function confirmBatch(){
+    const b=batch.value
+    if(!b?.plan?.token||b.saving||b.result)return
+    b.saving=true;updating.value=true;b.error=''
+    try{
+      b.result=await api('mail/read-batch/confirm/'+b.plan.token,'POST')
+      checks.value=[]
+      await Promise.all([info(),list()])
+      if(message.value)await read(message.value.id).catch(()=>message.value=null)
+      if(!b.result.failed&&!b.plan.accounts.some(a=>a.error)){
+        batchBox.value.close()
+        say((b.scope==='server'?'已同步到原邮箱':'仅本机')+' · '+b.result.total+' 封已标为已读')
+      }
+    }catch(e){b.error=e.message}finally{updating.value=false;b.saving=false}
   }
   async function refresh(older=false){
     if(busy.value)return
@@ -130,32 +184,38 @@ app.component('Mail',{setup(){
     await info();await list()
     if(typeof jump.value==='number')await read(jump.value)
     poll=setInterval(async()=>{
-      if(busy.value||form.value)return
+      if(busy.value||updating.value||form.value||batch.value||checks.value.length)return
       try{
         const before=JSON.stringify(accounts.value)
         await info()
         if(before!==JSON.stringify(accounts.value)){
           await list()
           if(digest.value)await report()
+          const selected=message.value
+          if(selected){
+            const newer=await api('mail/messages/'+selected.id).catch(()=>null)
+            if(message.value===selected&&!updating.value)message.value=newer
+          }
         }
       }catch(e){say(e.message)}
     },15000)
   })
   onUnmounted(()=>{clearInterval(poll);clearTimeout(timer)})
-  return {original,reading,file,viewer,loadFull,preview,previewType,accounts,account,folder,folders,items,message,digest,q,current,total,loading,form,connecting,err,busy,background,
+  return {checks,batchBox,batch,allLoaded,toggleLoaded,openBatch,previewBatch,confirmBatch,
+    updating,changeRead,original,reading,file,viewer,loadFull,preview,previewType,accounts,account,folder,folders,items,message,digest,q,current,total,loading,form,connecting,err,busy,background,
     preset,domain,provider,guideKey,guide,mailGuides,openHelp,search,list,read,report,mark,navigate,refresh,manage,connect,remove,display,local}
 },template:`
 <div class="line wrap mailToolbar">
-<small class="grow">只读收件箱 · 打开邮件不会改变原邮箱的未读状态</small>
+<small class="grow">打开邮件不会自动标为已读 · 仅在确认后更改原邮箱</small>
 <button @click="report"><ico n="ListChecks"/>今日邮件日报</button>
-<button :disabled="!accounts.length||busy||background" @click="refresh()"><ico n="RefreshCw"/>{{busy||background?'同步中…':current?'同步此账号':'全部同步'}}</button>
+<button :disabled="!accounts.length||busy||background||updating" @click="refresh()"><ico n="RefreshCw"/>{{busy||background?'同步中…':current?'同步此账号':'全部同步'}}</button>
 </div>
 <div class="mailGrid">
 <nav class="mailNav">
 <div class="line"><b class="grow">邮箱账号</b><button title="添加邮箱" @click="manage()"><ico n="Plus"/></button></div>
 <button :class="{active:!account}" @click="navigate(0,'all')"><ico n="Layers"/>全部账号</button>
 <div v-for="a in accounts" :key="a.id" class="mailAcct">
-<button :title="a.address" :class="{active:a.id===account}" @click="navigate(a.id,'all')"><span class="grow">{{a.address}}</span><small v-if="a.unread">{{a.unread}}</small></button>
+<button :title="a.address" :class="{active:a.id===account}" @click="navigate(a.id,'all')"><span class="grow">{{a.address}}</span><small v-if="a.unread" title="本机未读">{{a.unread}}</small></button>
 <button title="管理账号" @click="manage(a)"><ico n="Settings"/></button></div>
 <button v-if="!accounts.length" class="addMail" @click="manage()">＋ 添加邮箱</button>
 <hr><b>邮件分类</b>
@@ -166,13 +226,21 @@ app.component('Mail',{setup(){
 </nav>
 <div class="mailList">
 <div class="mailSearch"><input type="search" placeholder="搜索主题、发件人或正文" v-model="q" @input="search">
-<div class="line"><b class="grow">{{folders[folder][1]}}</b><small>{{total}} 封</small></div></div>
+<div class="line"><b class="grow">{{folders[folder][1]}}</b><small>{{total}} 封</small></div>
+<div class="batchBar" v-if="accounts.length">
+ <label><input type="checkbox" :checked="allLoaded" :indeterminate="!!checks.length&&!allLoaded" :disabled="!items.length||loading" @change="toggleLoaded" aria-label="全选已加载的邮件">{{checks.length?'已选 '+checks.length:'全选已加载'}}</label>
+ <button v-if="checks.length" class="clearChecks" @click="checks=[]" title="取消选择"><ico n="X"/></button>
+ <button class="markBatch" :disabled="loading||busy||updating" @click="openBatch">{{checks.length?'标为已读':'全部标为已读'}}</button>
+</div></div>
 <div class="mailRows">
-<button v-for="m in items" :key="m.id" :class="{selected:message?.id===m.id}" @click="read(m.id)">
-<div class="line"><i v-if="m.unread" title="原邮箱未读"></i><strong class="grow" :title="m.sender">{{m.sender.split(' <')[0]}}</strong><small>{{display(m.received)}}</small></div>
+<div class="mailRow" v-for="m in items" :key="m.id" :class="{checked:checks.includes(m.id),selected:message?.id===m.id}">
+<label><input type="checkbox" v-model="checks" :value="m.id" :aria-label="'选择邮件 '+m.subject" :disabled="updating||loading"></label>
+<button @click="read(m.id)">
+<div class="line"><i v-if="m.unread" title="本机未读"></i><strong class="grow" :title="m.sender">{{m.sender.split(' <')[0]}}</strong><small>{{display(m.received)}}</small></div>
 <div class="subject"><span v-if="m.important" class="mailStar">★ </span>{{m.subject}}</div>
 <small class="snippet">{{m.snippet}}</small>
-<span v-if="m.todo" class="mailTag" :class="{handled:m.done}">{{m.done?'已处理':'待办'}}</span></button>
+<span v-if="m.todo" class="mailTag" :class="{handled:m.done}">{{m.done?'已处理':'待办'}}</span>
+<span v-if="m.unread!==m.server_unread" class="mailTag localFlag">{{m.unread?'仅本机未读':'仅本机已读'}}</span></button></div>
 <p v-if="!items.length" class="empty">{{loading?'正在读取…':accounts.length?'暂无匹配邮件':'尚未添加邮箱'}}</p>
 <button v-if="items.length<total" @click="list(true)" :disabled="loading">加载更多</button>
 <button v-else-if="current?.more" :disabled="busy||background" @click="refresh(true)">同步更早的邮件（剩余 {{current.more}}）</button>
@@ -183,13 +251,22 @@ app.component('Mail',{setup(){
 <button class="digestItem" v-for="r in digest.refs" @click="read(r.key)"><b>{{r.title}}</b><small>{{r.detail}}</small></button>
 <p>本机按主题和正文线索筛选，可在阅读区调整标记。</p></template>
 <template v-else-if="message">
-<div class="line wrap mailActions">
+<div class="line wrap mailActions" :inert="updating">
 <button :class="{active:message.important}" @click="mark('important')"><ico n="Star"/>{{message.important?'已标重要':'标为重要'}}</button>
 <button :class="{active:message.todo}" @click="mark('todo')">{{message.todo?'移出待办':'加入待办'}}</button>
 <button v-if="message.todo" @click="mark('done')">{{message.done?'恢复待办':'标为已处理'}}</button></div>
 <h2>{{message.subject}}</h2><b>{{message.sender}}</b>
 <p>收件账号 · {{message.address}}</p>
-<p>{{local(message.received*1000).replace('T',' ')}} · {{message.unread?'原箱未读':'原箱已读'}}</p>
+<p>{{local(message.received*1000).replace('T',' ')}}</p>
+<div class="readActions" :aria-busy="updating">
+ <div><small>{{message.unread?'本机未读':'本机已读'}}</small>
+ <button :disabled="updating" @click="changeRead('local')" title="仅更改工作台，不会写入原邮箱">
+ <ico :n="message.unread?'MailOpen':'Mail'"/>本机标为{{message.unread?'已读':'未读'}}</button></div>
+ <div><small>{{message.server_unread?'原箱未读':'原箱已读'}}</small>
+ <button :disabled="updating||busy||background" @click="changeRead('server')" title="确认后同步修改原邮箱和工作台">
+ <ico n="Cloud"/>原邮箱标为{{message.server_unread?'已读':'未读'}}</button></div>
+</div>
+<p v-if="updating" role="status">正在更新读信状态…</p>
 <div class="mailNotice">
 <template v-if="!original"><p v-if="message.truncated">本地缓存只包含部分正文。</p>
 <button :disabled="reading" @click="loadFull">{{reading?'正在只读获取…':'读取全文与附件'}}</button></template>
@@ -202,6 +279,38 @@ app.component('Mail',{setup(){
 <p>{{accounts.length?'重要、待办和处理状态只在本机保存。':'支持 QQ 邮箱、上海交大邮箱、Gmail 及其他 IMAP 邮箱。'}}</p>
 <button v-if="!accounts.length" class="primary" @click="manage()">添加第一个邮箱</button></div>
 </div></div>
+<dialog class="batchDialog" ref="batchBox" aria-labelledby="batchTitle" @cancel="batch?.saving&&$event.preventDefault()" @close="batch=null">
+ <template v-if="batch">
+  <h2 id="batchTitle"><ico n="MailOpen"/>{{batch.target==='selected'?'将选中邮件标为已读':'全部标为已读'}}</h2>
+  <p>{{current?.address||'全部账号'}} · {{folders[batch.folder][1]}}{{batch.q?' · 搜索“'+batch.q+'”':''}}{{batch.target==='selected'?' · 已选 '+batch.ids.length+' 封':''}}</p>
+  <div class="batchModes">
+   <button v-for="(label,k) in {local:'仅本机',server:'同步到原邮箱'}" :key="k" :class="{active:batch.scope===k}"
+    :aria-pressed="batch.scope===k" :disabled="batch.waiting||batch.saving||!!batch.result" @click="previewBatch(k)">
+    <ico :n="k==='server'?'Cloud':'Monitor'"/>{{label}}</button>
+  </div>
+  <p v-if="batch.scope==='local'">{{batch.target==='matching'?'包含当前范围内所有已同步的邮件，不限已加载的页数。':''}}只调整工作台，原邮箱不会改变。</p>
+  <p v-else class="remoteHint">{{batch.target==='selected'?'仅处理已选邮件。':batch.folder==='all'&&!batch.q?'包含原收件箱中尚未下载的未读邮件。':'仅处理本机已同步且符合筛选的全部邮件。'}}确认后将写入原邮箱，其他设备同步后也会显示已读。</p>
+  <p v-if="batch.waiting" role="status">正在核对未读邮件…</p>
+  <div v-else-if="batch.plan" class="batchCounts">
+   <template v-for="a in batch.plan.accounts" :key="a.address">
+    <div><span>{{a.address}}</span><b>{{a.error?'跳过':a.count+' 封'}}</b></div>
+    <p class="red" v-if="a.error">{{a.error}}</p>
+   </template>
+   <p v-if="!batch.plan.total&&!batch.plan.accounts.some(a=>a.error)">没有需要标为已读的邮件。</p>
+  </div>
+  <div v-if="batch.result" role="status">
+   <b>已确认 {{batch.result.total}} 封，未确认 {{batch.result.failed}} 封</b>
+   <p class="red" v-for="a in batch.result.accounts.filter(a=>a.error)">{{a.address}} · {{a.failed}} 封 · {{a.error}}</p>
+  </div>
+  <p v-if="batch.error" class="red" role="alert">{{batch.error}}</p>
+  <div class="batchFoot">
+   <button :disabled="batch.saving" @click="batchBox.close()">{{batch.result?'关闭':'取消'}}</button>
+   <button v-if="!batch.result" class="primary" :disabled="!batch.plan?.token||batch.saving" @click="confirmBatch">
+     {{batch.saving?'正在标记…':batch.scope==='server'?'确认同步':'确认标为已读'}}{{batch.plan?.total?' · '+batch.plan.total+' 封':''}}
+   </button>
+  </div>
+ </template>
+</dialog>
 <dialog class="hwDetails" ref="viewer" @close="file=null"><file-viewer v-if="file" :file="file" @close="viewer.close()"></file-viewer></dialog>
 <div v-if="form" class="overlay"><section role="dialog" class="mailSetup" aria-labelledby="mailSetupTitle">
 <div class="setupFields"><h2 id="mailSetupTitle">{{form.id?'管理邮箱':'添加邮箱'}}</h2>

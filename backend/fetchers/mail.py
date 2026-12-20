@@ -1,4 +1,4 @@
-"""Read-only IMAP transport and bounded text-only MIME extraction."""
+"""Read-only IMAP by default. Explicit read-state actions can change the Seen flag."""
 import ctypes
 import imaplib
 import re
@@ -41,14 +41,14 @@ def protect(value, decrypt=False):
 
 
 @contextmanager
-def inbox(a, password):
+def inbox(a, password, *, readonly=True):
     client=imaplib.IMAP4_SSL(a['host'],a['port'],ssl_context=ssl.create_default_context(),timeout=20)
     try:
         if 'AUTH=PLAIN' in client.capabilities:
             client.authenticate('PLAIN',lambda _: ('\0'+a['username']+'\0'+password).encode())
         else:
             client.login(a['username'],password)
-        if client.select('INBOX',readonly=True)[0]!='OK':
+        if client.select('INBOX',readonly=readonly)[0]!='OK':
             raise imaplib.IMAP4.error('INBOX')
         validity=int(client.response('UIDVALIDITY')[1][0])
         yield client,validity
@@ -191,6 +191,47 @@ def fetch(client,ids,body):
             yield record
 
 
+def unseen_uids(a):
+    """Freeze the current unread set before confirmation, including uncached mail."""
+    with inbox(a,protect(a['credential'],True).decode()) as (client,validity):
+        status,data=client.uid('SEARCH',None,'UNSEEN')
+        if status!='OK' or not data or data[0] is None:
+            raise imaplib.IMAP4.error('search')
+        ids=set(map(int,data[0].split()))
+        if any(not 0<uid<2**32 for uid in ids):
+            raise ValueError()
+        return validity,ids
+
+
+def seen_batches(a,epoch,ids,read=True):
+    """One connection per account; return only UIDs verified in the same epoch."""
+    if not ids or any(type(uid) is not int or not 0<uid<2**32 for uid in ids):
+        raise LookupError()
+    with inbox(a,protect(a['credential'],True).decode(),readonly=False) as (client,validity):
+        if validity!=epoch:
+            raise LookupError()
+        flags=client.response('PERMANENTFLAGS')[1]
+        if flags and flags[0] is not None and b'\\seen' not in flags[0].lower().strip(b'() ').split():
+            raise PermissionError()
+        op='+FLAGS.SILENT' if read else '-FLAGS.SILENT'
+        for offset in range(0,len(ids),200):
+            chunk=ids[offset:offset+200]
+            status,_=client.uid('STORE',','.join(map(str,chunk)),op,r'(\Seen)')
+            if status!='OK':
+                raise PermissionError()
+            # STORE may return OK for messages that no longer exist.
+            actual={r['uid']:r['unread'] for r in fetch(client,chunk,False)}
+            if len(ids)==1 and not actual:
+                raise LookupError()
+            yield [uid for uid in chunk if actual.get(uid)==(not read)]
+
+
+def set_seen(a,read):
+    for verified in seen_batches(a,a['validity'],[a['uid']],read):
+        if not verified:
+            raise PermissionError()
+
+
 def refresh(a,older=False):
     key=a['id']
     try:
@@ -217,7 +258,10 @@ def refresh(a,older=False):
                 return
             c.execute('DELETE FROM mail_messages WHERE account=? AND validity<>?',(key,validity))
             c.executemany('DELETE FROM mail_messages WHERE account=? AND uid=?',[(key,uid) for uid in cached-available])
-            c.executemany('UPDATE mail_messages SET unread=? WHERE account=? AND uid=?',[(r['unread'],key,r['uid']) for r in flags])
+            c.executemany("""UPDATE mail_messages SET unread=:unread,
+                            local_unread=CASE WHEN local_unread=:unread THEN NULL ELSE local_unread END
+                            WHERE account=:account AND validity=:validity AND uid=:uid""",
+                          [dict(r,account=key,validity=validity) for r in flags])
             c.executemany("""INSERT INTO mail_messages(account,validity,uid,received,sender,subject,body,snippet,truncated,unread,important,todo)
                 VALUES(:account,:validity,:uid,:received,:sender,:subject,:body,:snippet,:truncated,:unread,:important,:todo)""",
                 [dict(r,account=key,validity=validity) for r in fresh])
