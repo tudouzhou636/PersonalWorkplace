@@ -86,3 +86,22 @@ def init():
             c.execute("ALTER TABLE schedule ADD COLUMN location TEXT NOT NULL DEFAULT ''")
         if 'local_unread' not in {r['name'] for r in c.execute('PRAGMA table_info(mail_messages)')}:
             c.execute('ALTER TABLE mail_messages ADD COLUMN local_unread INTEGER')
+
+        migrate_tasks(c)
+
+
+def migrate_tasks(c):
+    c.execute('BEGIN IMMEDIATE')
+    version=c.execute('PRAGMA user_version').fetchone()[0]
+    if version>1:
+        raise RuntimeError('数据库版本较新')
+    c.execute('''CREATE TABLE IF NOT EXISTS tasks(
+        id TEXT PRIMARY KEY, chat TEXT NOT NULL, request TEXT NOT NULL, fingerprint TEXT,
+        state TEXT NOT NULL, revision INTEGER NOT NULL, steps TEXT NOT NULL,
+        error TEXT, updated INTEGER, turn INTEGER UNIQUE, digest TEXT,
+        UNIQUE(chat,request))''')
+    c.execute('CREATE INDEX IF NOT EXISTS task_history ON tasks(chat,updated)')
+    if c.execute('PRAGMA foreign_key_check').fetchone():
+        raise RuntimeError('数据库关联校验失败')
+    c.execute('PRAGMA user_version=1')
+    c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")

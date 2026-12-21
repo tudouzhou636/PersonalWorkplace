@@ -147,6 +147,8 @@ def run():
         icon.stop()
         if jobs:
             jobs.shutdown(wait=False)
+        from backend.agent.runner import shutdown
+        shutdown()
         server.should_exit = True
         worker.join(4)
     if test:

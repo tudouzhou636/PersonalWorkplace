@@ -32,14 +32,14 @@ def fmt(t):
     return datetime.fromtimestamp(t,TZ).strftime('%Y-%m-%d %H:%M')
 
 
-def draft(s:Study):
+def draft(s:Study, allowed=None):
     current=now()
     start=max(current.date(),s.first_day or current.date())
     until=start+timedelta(days=s.days)
     ts=stamp(current)
     tasks=rows("""SELECT * FROM ddl WHERE source=? AND submitted=0 AND local=''
                 ORDER BY due IS NULL,due,title""",(config().canvas_url,))
-    tasks=[t for t in tasks if s.keyword.casefold() in (t['course']+' '+t['title']).casefold()]
+    tasks=[t for t in tasks if (allowed is None or t['id'] in allowed) and s.keyword.casefold() in (t['course']+' '+t['title']).casefold()]
     items=[t for t in tasks if t['due'] and t['due']>ts]
     past=sum(bool(t['due'] and t['due']<=ts) for t in tasks)
     missing=sum(t['due'] is None for t in tasks)

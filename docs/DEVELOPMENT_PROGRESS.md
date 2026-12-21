@@ -1,0 +1,56 @@
+# 开发进度与接手入口
+
+先读 [HANDOFF](../HANDOFF.md) 和 [AGENTS](../AGENTS.md)。下表按独立对话续写，每次追加实测范围、未通过项、变更文件、回退位置与下一步。版本列为目标，不代表已发布。
+
+|阶段|版本|状态|证据或下一入口|
+|---|---|---|---|
+|0 架构与交接|基线 v1.9|完成，仅文档|B00 通过，新增八份文件，见[变更](CHANGELOG.md)|
+|1 多步执行|v2.0|候选已验证|B00–B03、M11–M15 见测试矩阵|
+|2 验证纠错|v2.1|未开始|依赖 1，M21–M23|
+|3 长期记忆|v2.2|未开始|依赖 2，M31–M32|
+|4 RAG|v2.3|未开始|依赖 3 的接口，M41–M43|
+|5 主动服务|v2.4|未开始|依赖 1–4，M51–M52|
+|6 集成发布|v2.5|未开始|依赖 1–5，M61–M63|
+
+## 阶段 0 现场记录
+
+- P 为 W/outputs/personal-workspace，W 与 P 执行 git status --short 均报告非仓库。无法判定此前未提交修改。开工时无项目 AGENTS.md 和 docs 目录。以工作前文件为准，不从 work 复制历史版本。
+- README 与 frontend/index.html 标示 v1.9。dist/PersonalWorkspace.exe SHA-256 为 `4A279AB622BFA6E07E27F83FDB7FDF0BA86AD5C480F67E830C1C900A81A64942`，与交接一致。上级便携 ZIP 仅核文件哈希，未验包内条目。未启动或核验运行中实例。build.py 在脚本根 dist 生成同名 onefile/windowed EXE，本轮未构建。
+- 从 P 核实 Python 3.12.14。requirements.txt 为范围清单，虚拟环境 importlib.metadata 对 requirements-lock.txt 逐项精确比对，差异为空。含 FastAPI 0.168.0、Pydantic 2.14.4、httpx 0.29.0、APScheduler 3.11.3、pywebview 6.2.1、PyInstaller 6.22.3。未安装依赖。
+
+```powershell
+$python = (Resolve-Path ..\..\work\env\Scripts\python.exe).Path
+& $python -B -V
+& $python -B -m unittest discover -s tests -v
+```
+
+六个测试模块 setUp 均在 create 前重定向 cm.DATA，临时目录清理并恢复，使用 TestClient、patch、MockTransport 或假 IMAP。实跑 Ran 49 tests in 5.892s，OK，退出码 0。test_app 13、test_mail 16、test_briefing 7、test_chat 7、test_documents 2、test_submission 4。Canvas 与部分同步故障模拟有预期警告。未做真实联网、GUI、自检、升级或模型评测。
+
+## 代码导航和风险
+
+|入口|已核实行为与缺口|
+|---|---|
+|main.py run、backend/app.py create/local_only、backend/config_manager.py BASE、backend/database.py init|本机单实例按目录隔离，API 双校验，WAL 无任务表。迁移见[数据库设计](DATABASE_DESIGN.md)|
+|frontend/chat.js、backend/routers/chat.py send/route/history/confirm|8 轮、最多一个工具、可另调总结，active 只在内存。share 离页清空不能撤回已发请求|
+|backend/agent/library.py search/read_assignment、study.py draft/insert_checked|检索与排程复用。read 可联网，study 关键词可能匹配多项。确认事务不能拆|
+|backend/routers/agent.py extract/import_tasks/ask、backend/agent/assistant.py call|日记提取与导入分开。旧 ask 可直接写，禁止接入新工具|
+|backend/routers/mail.py report/preview_read/confirm_read、backend/fetchers/mail.py seen_batches|缓存只读与批量令牌分开，保持 DPAPI、原箱回读与 UID 边界|
+|backend/routers/briefing.py generate/enrich、backend/scheduler.py start|简报独立且默认开，不能用聊天开关代替。后台规则尚未实现|
+
+## 阶段 0 当时的下一对话起点（历史记录）
+
+依[路线](DEVELOPMENT_ROADMAP.md)只做阶段 1。先复跑 B00，新增 tests/test_tasks.py 写[矩阵 M11](TEST_PLAN.md)，首批新增 backend/agent/tools.py、policy.py、runner.py，从 backend/routers/chat.py 提取原六工具分派，保留[旧字段](TOOL_SPECIFICATION.md)。先验证无模型、关闭共享时邮件与作业引用齐全且零写，再接 store.py、数据库、路由和 UI，点选才写。检查[时序与权限](AGENT_ARCHITECTURE.md)。
+
+未决项包括本地模板交互、模型供应商能否执行 token 上限、旧 ask 兼容处置、跨源同名作业消歧。建议先用本地模板、拒绝不明范围、隔离旧入口。预算、保留期和新 API 均待实现验证。无阶段 1 代码或测试成果。
+
+续写格式为「阶段 / 现场版本 / 涉及文件 / 命令与结果 / 已知风险 / 回滚点 / 下一用例」。
+
+## 阶段 1 · v2.0 候选
+
+现场无 Git，依赖锁与 Python 3.12.14 环境精确匹配。源码快照为 work/pw20-20261221213641，逐文件哈希在 manifest.txt。桌面 dist EXE 仍为 v1.9 基线，未切换运行实例。候选与验证报告见 work/agent-releases/v2.0 的独立批次。
+
+新增 backend/agent/{tools,policy,runner,store}.py、backend/routers/tasks.py、tests/test_tasks.py。修改 main.py、backend/{app,database}.py、agent/{study,library}.py、routers/{chat,mail}.py、frontend/chat.js、chat.css、index.html、tests/test_mail.py 和交接文档。原 send 保留，WorkspaceChat 走后台任务。默认自动来源空，手动点击或本地组合单独授权。通过 policy.Limits 调整预算。详见 [工具](TOOL_SPECIFICATION.md) 与 [迁移](DATABASE_DESIGN.md)。
+
+沿用上方 PowerShell 全量命令，改前 49 项、改后 65 项，均 OK，退出 0。候选 build.py 返回 0，隐藏 --self-test 返回 0、首行 OK。另用本机测试解释器加载候选内嵌后端运行 15 项任务测试通过（中断子进程从源码启动），逐项比对内嵌前端。真实页面用隔离服务与无头 Edge 验证。未验证真实账号、模型计费或在线 Canvas。
+
+回退先撤案停用自动工具。要恢复旧代码可从白名单快照取回文件并移出本轮新增文件，保留当前修改备份。升级过的库按数据库方案隔离恢复。不得用旧版直接确认新版撤案。下一阶段可从 M21 开始，优先补授权和来源版本、可恢复检查点、错误分类与回执核对。当前只有内存暂停，重启不续跑。无自动重试、定期清理或真实供应商 token 执行保证。

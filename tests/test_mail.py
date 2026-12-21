@@ -316,6 +316,23 @@ class MailTests(unittest.TestCase):
             self.assertEqual(self.batch_apply(self.batch_preview('server')).json()['total'],403)
         self.assertEqual([len(x[1].split(',')) for x in WritableInbox.stores],[200,200,3])
 
+    def test_second_batch_failure(self):
+        self.login()
+        self.refresh()
+        class FailLast(WritableInbox):
+            unseen=' '.join(map(str,range(2,203))).encode()
+            def uid(self,cmd,ids,fields,*args):
+                if cmd=='STORE' and ids=='202':
+                    self.deny=True
+                return super().uid(cmd,ids,fields,*args)
+        with patch.object(mail.imaplib,'IMAP4_SSL',FailLast):
+            plan=self.batch_preview('server')
+            result=self.batch_apply(plan).json()
+            self.assertEqual(result['failed'],1)
+            self.assertEqual(result['total'],200)
+            self.assertEqual([len(x[1].split(',')) for x in WritableInbox.stores],[200,1])
+            self.assertEqual(self.batch_apply(plan).status_code,409)
+
     def test_batch_preview_expiry_and_partial_account_error(self):
         self.login()
         self.login('other@qq.com')

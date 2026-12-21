@@ -140,8 +140,10 @@ def parse_file(name,data,first):
     return '暂不支持此格式，请在作业详情中查看。'
 
 
-def read_assignment(s,previous):
+def read_assignment(s,previous,check=lambda: None,allowed=None):
     pool=rows('SELECT * FROM ddl WHERE source=? ORDER BY submitted,due IS NULL,due',(cm.config().canvas_url,))
+    if allowed is not None:
+        pool=[r for r in pool if r['id'] in allowed]
     q=s.keyword.strip().casefold()
     if s.assignment_id:
         matches=[r for r in pool if r['id']==s.assignment_id or r['id'].split('/')[-1]==s.assignment_id]
@@ -155,14 +157,17 @@ def read_assignment(s,previous):
     if len(matches)!=1:
         return dict(text='请选择要阅读的作业。' if refs else '没有匹配的作业，请先同步或换一个标题关键词。',refs=refs,pick=True)
     x=matches[0]
+    check()
     data=materials.details(x['id'])
     body=BeautifulSoup(data['html'],'html.parser').get_text('\n',strip=True)
     parts=[f"{data['course']} · {data['title']}",'截止时间：'+(fmt(stamp(data['due'])) if data['due'] else '未设置'),
            '格式：'+('、'.join(data['extensions']) or '未列明'),'作业要求\n'+excerpt(body,s.focus,4000)]
     files=data['files']
     parts.append('老师的附件：'+('、'.join(f['name'] for f in files) or '未找到'))
+    partial=False
     if s.attachments:
         chosen=[f for f in files if s.file_keyword.casefold() in f['name'].casefold()]
+        partial=not chosen or len(chosen)>4
         if s.file_keyword and not chosen:
             parts.append('未找到指定附件。')
         if len(chosen)>4:
@@ -173,11 +178,14 @@ def read_assignment(s,previous):
                     text='文件超过 32 MB，请下载查看。'
                 else:
                     # The shared preview route has already converted DOCX to plain text.
+                    check()
                     text=parse_file(f['name'],materials.material(f['key'],'preview').body,s.page)
                 value=excerpt(text.strip(),s.focus, max(2800,11000//max(1,len(chosen)))) or '没有可提取的正文。'
             except HTTPException as exc:
-                value=exc.detail
+                partial=True
+                value='附件读取受限'
             except Exception:
+                partial=True
                 value='无法读取此附件，请打开原文件核对。'
             parts.append(f"【{f['name']}】\n{value}")
-    return dict(text='\n\n'.join(parts),refs=refs,assignment=x['id'])
+    return dict(text='\n\n'.join(parts),refs=refs,partial=partial,assignment=x['id'])

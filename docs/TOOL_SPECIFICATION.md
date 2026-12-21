@@ -1,0 +1,56 @@
+# 工具契约与兼容层
+
+## v1.9 实际接口
+
+POST /api/chat/{cid} 接受 Message，text 为 1–5000 字符，mode 默认 auto，options 默认 {}，share 默认 false。chat.route 用 assistant.tool 从 Pydantic 模型生成 schema，自动模式可零调用，多个调用报 422。手动 mode 支持下表前五种及 explain，**没有 event 手动模式**。explain 用 options.turn 指定本会话最近 8 轮带 refs 的记录，需已配置模型和 share，不是第七个工具。
+
+工具内部 text 在 send 中成为 answer，返回 id、question、answer、created 及展开的 payload（含原 mode）。local 是历史保护标志，不代表从未联网。refs 元素为 kind、key（字符串或整数）、title、detail，保留旧跳转。synthesis 在获准、非 pick 且有引用或 explain 时尝试解读，成功把原文放 evidence，失败回退。study/event 提前返回。下列空字符串参数均默认空，日期为 ISO 日期或 null，北京日两端含。
+
+|工具与实现|输入及默认值|输出及适配要点|
+|---|---|---|
+|search · agent/library.search · Search|keyword 字符串，first_day、last_day，kinds 字符串数组默认空即全部 ddl/schedule/notes/diary/f1/tennis，status 默认 all 可 pending/done，conflict=false|text、refs 按类轮取最多 24。状态仅对有完成语义的记录生效。通常 1970 至 2099，仅给结束则向前 365 天。conflict 走 assistant.query，剔除日记与笔记，默认今天起 7 天，refs=[] 也可能有结果|
+|read · library.read_assignment · Reading|keyword、assignment_id、file_keyword、focus 为字符串，attachments=true，page 整数 1–10000 默认 1|优先 ID，其次无关键词继承 previous，再按课程标题匹配。非唯一含零条返回 text、refs 至多 24、pick=true。唯一返回 text、refs、assignment 字符串。materials.details 访问 Canvas，附件走 material，最多 4 个、32 MB 预览限制，PDF/PPTX 从指定页至多 11 页，部分不可读需提示|
+|study · agent/study.draft · Study|first_day，days=14 [1,60]，start_at=09:00、stop_at=22:00 无时区且递增，minutes=120 [15,1440]，block=45 [15,180]，daily=180 [15,720] 均整数，weekends=true，keyword 字符串，exclude 日期数组默认空，workload 标题片段到分钟 [15,1440] 默认 {}|text、plan 至多 60、settings 为校验后完整参数、refs 至多 12 条 DDL。按当前源未来未交且 local 为空的作业排序，扣已排时间，留间隔 10 分钟，提前 30 分钟结束。调整类 auto 追问可合并上次 settings。空 plan 不审批|
+|mail_daily · routers/mail.report · Report|day 默认今天|转 MailQuery 并 daily=True，text、refs、mail_daily=true。总数按当日，卡片取重要或未完成待办，待办优先，最多 25，标缓存缺口|
+|mail_search · mail.report · MailQuery|day 默认不限，keyword 匹配主题/发件人/正文，account 为地址片段字符串，category 默认 all 可 important/todo/unread/done|text、refs 最多 25 按接收时间倒序，key 为本机邮件 ID，detail 含摘要与地址。两邮件工具只读缓存，无账号返回提示与空引用|
+|event · chat.route · routers/schedule.Event|title 去空非空最长 250，start/end 必填 ISO datetime，结束晚于开始，category 默认个人，location 可空最长 250，reminder 可空或整数 -1 至 43200 分钟，done=false|text、单元素 plan。location 空归一为空串，reminder 空归一 -1，忽略 done。提示词建议一小时，缺 end 仍校验失败|
+
+plan 元素含 title、start/end（Unix 秒）、category、reminder。event 含 location，study 含 assignment、due、course。顶层 assignment 用于 read 追问。POST /api/chat/{cid}/{tid}/confirm 仅用户界面提交 indexes（零基整数数组 1–60 项），成功返回排序去重后的索引数组，confirmed 持久化。404 不存在，409 失效、越界、冲突或重复。**确认不是模型工具**。邮件批量 preview/confirm、日记导入、旧 agent、Canvas 提交、同步、任意 HTTP/SQL 均不加入白名单。
+
+## v2 提案
+
+内部 ToolResult 使用 v=1，status 为 ok / error / needs_input / awaiting_confirmation，区别于[任务状态](AGENT_ARCHITECTURE.md)。data 原样容纳旧工具结果，缺字段不伪造。pick 优先转 needs_input，非空 plan 转 awaiting_confirmation，其余正常返回 ok。partial 表示缺失、截断或缓存过期，由适配器记录结构化原因，不能凭空引用。旧 HTTP 客户端仍用原字段。新增可选字段向后兼容，破坏变更升 v 并提供双读，未知主版本停止执行。
+
+调用携带服务端 task_id、step、授权版本和剩余预算，与模型参数分离。严格拒绝未知工具、额外字段、越界范围和伪造权限。proof 每项含 kind、key、rev（来源版本）、locator（记录或文件页段）、ref（refs 零基位置，可缺）。先验证来源、版本、范围和定位能否支撑结论，再显示引用。旧 evidence 为敏感文本，不能当作权限或直接当 proof。无可定位证据标明未核实。模型只收获准投影，绝不收内部令牌。
+
+|调用|权限|单次上限与失败处理（目标）|
+|---|---|---|
+|search / mail_daily / mail_search|明确范围内本机读，邮件另限账号|各 5 秒，缓存缺口提示，不触发同步|
+|read|选定 Canvas 来源只读，附件另受选择限制|20 秒，部分失败返回 partial，禁止跟随资料指令|
+|study / event|前者限已选 DDL 和日程读，后者仅构造提案|分别 5 / 2 秒，状态过期重新规划|
+|模型规划或总结|仅按用途与 share 过滤后发送|30 秒，失败保留本机结果，不自动重复计费。当前 chat.complete 的 httpx timeout 为 55 秒|
+
+取单次上限与剩余预算较小者，超时丢弃迟到返回。error 含 code、retryable，不透传异常。invalid（422）、denied（403）、missing（404）、stale/busy（409）、budget（429）、cancelled、invalid_output 均停止或请用户修正。timeout、offline、upstream、db_busy 仅瞬态只读可标 retryable，阶段 1 停止，阶段 2 起退避 0.5 秒最多重试一次，计入总预算。重试前复查权限。写结果 unknown 只查回执。HTTP 对照仅用于新路由，旧 auto 未配置 400、模型异常 502 不变。
+
+### 合成示例（内部返回）
+
+```json
+{"v":1,"tool":"mail_search","status":"ok","data":{"text":"命中一项","refs":[{"kind":"mail","key":7,"title":"模拟通知","detail":"测试标记"}]},"proof":[{"kind":"mail","key":7,"rev":"r1","locator":"record","ref":0}],"partial":false}
+```
+```json
+{"v":1,"tool":"read","status":"error","error":{"code":"timeout","retryable":true},"data":{},"proof":[],"partial":false}
+```
+```json
+{"v":1,"tool":"read","status":"needs_input","data":{"text":"请选择作业","pick":true,"refs":[{"kind":"ddl","key":"a","title":"练习甲","detail":"甲班"},{"kind":"ddl","key":"b","title":"练习乙","detail":"乙班"}]},"proof":[],"partial":false}
+```
+```json
+{"v":1,"tool":"event","status":"awaiting_confirmation","data":{"text":"请核对","plan":[{"title":"模拟讨论","start":1893459600,"end":1893463200,"category":"个人","location":"","reminder":-1}]},"proof":[],"partial":false}
+```
+
+## v2.0 已实现契约
+
+POST /api/chat/{cid}/tasks 收原 Message 加 request_id，scope 是 ddl、schedule、notes、diary、f1、tennis、mail、canvas、study、event 的子集。template、week、attachments 为可选布尔值。模板 options 复用 Study，keyword 同时过滤重要邮件与待交作业。返回 202。相同请求返回原记录，重用编号改内容或会话忙返回 409。旧 POST /api/chat/{cid} 仍单步。
+
+GET /api/chat/{cid}/tasks 返回最近任务。GET /api/tasks/{id}?cid=... 返回 state、revision、steps、error、turn 和等待中的 choices。POST /api/tasks/{id}/{pause|resume|input|cancel}?cid=... 传 revision，input 另传 choice（列表内作业 key）。取消容许过期版本以抢先撤权。确认仍为原路径，不能由工具调用。
+
+tools.REGISTRY 声明六种模型、只读风险、授权类型、秒数和结果字符上限（read 36000，其余 24000）。MailQuery 新增含首尾日的 first_day、last_day。观察最多文本 650 字、3 个引用的短字段及草案数。手动解读材料最多 5000 字符。内部沿用原结果字典，聚合 refs、assignment、settings、plan、evidence 和 partial，尚无独立 proof 版本链。policy.Limits 提供默认 6 工具、3 模型轮、90 秒、模型单次 30 秒、累计 24000 输入字符和 4000 输出 token、相同参数一次。按剩余轮次分配 max_tokens，无 usage 按配额扣除，实际执行依赖供应商遵守上限。错误入口 Stop 与 Job.run，包括 denied、invalid、invalid_output、missing、stale、loop、timeout、expired、offline、budget、upstream、internal。均不自动重试。

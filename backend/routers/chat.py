@@ -8,7 +8,8 @@ import httpx
 from fastapi import APIRouter,HTTPException
 from pydantic import BaseModel,Field,ValidationError
 
-from ..agent.assistant import tool
+from ..agent.tools import schemas, execute
+from ..agent import store
 from ..agent.library import search,read_assignment,Reading,Search
 from ..agent.study import Study,draft,insert_checked,fmt
 from ..config_manager import config
@@ -73,17 +74,21 @@ def configured(cfg):
     return bool(cfg.llm_key or urlsplit(cfg.llm_url).hostname in ('localhost','127.0.0.1','::1'))
 
 
-def complete(cfg,messages,tools=None):
+def complete(cfg,messages,tools=None,*,limit=None,timeout=55):
     body=dict(model=cfg.model,messages=messages)
+    if limit:
+        body['max_tokens']=limit
     if tools:
         body.update(tools=tools,tool_choice='auto')
     try:
         r=httpx.post(cfg.llm_url+'/chat/completions',json=body,
-                     headers={'Authorization':'Bearer '+cfg.llm_key} if cfg.llm_key else {},timeout=55)
+                     headers={'Authorization':'Bearer '+cfg.llm_key} if cfg.llm_key else {},timeout=timeout)
         r.raise_for_status()
         msg=r.json()['choices'][0]['message']
         if not isinstance(msg,dict):
             raise ValueError()
+        if limit:
+            msg['_tokens']=r.json().get('usage',{}).get('completion_tokens',limit)
         return msg
     except (ValueError,TypeError,KeyError,IndexError,httpx.HTTPError):
         raise HTTPException(502,'模型连接或响应异常，请核对设置中的模型、密钥与工具调用支持。仍可使用下方本地工具。') from None
@@ -97,7 +102,7 @@ def history(recent,share):
     used=0
     result=[]
     for r in reversed(recent[-HISTORY:]):
-        if r.get('brief') and not share:
+        if not share and (r.get('brief') or r.get('local')):
             continue
         content=r['answer']
         if r.get('local'):
@@ -154,15 +159,11 @@ read：读 Canvas 作业要求、老师附件或总结。keyword 传作业标题
 study：根据日程和未交作业生成学习计划，不自行分配时段。days 为计划天数，minutes 为每项预计分钟，daily 每日上限，block 每段时长，start_at 和 stop_at 为 HH:MM，可用 workload 为不同标题片段指定分钟，exclude 跳过指定日期。调整计划时沿用之前参数。
 event：仅明确要求创建单项日程时使用，默认时长一小时，仅在明确要求时提醒，未指定地点留空。资料共享为{cmd.share}。"""
         prior=next((r.get('settings') for r in reversed(recent) if r.get('settings')),None)
-        if prior:
+        if prior and cmd.share:
             policy+='之前生成过学习计划，修改时仅填写变化的参数。'
-        if previous:
+        if previous and cmd.share:
             policy+='当前会话已选中过 Canvas 作业。问这份作业或附件某页时可调用 read，不填标题和编号。'
-        tools=[tool('search','检索作业、日程、随手记、日记、F1 和网球，支持多来源与冲突查询',Search),
-               tool('read','阅读 Canvas 说明和老师附件',Reading),tool('study','生成学习计划建议',Study),
-               tool('mail_daily','汇总指定日或今天收到的重要邮件和待办',Report),
-               tool('mail_search','按账号、关键词、收件日和分类查收件箱',MailQuery),
-               tool('event','生成一条待确认的日程',Event)]
+        tools=schemas()
         reply=complete(cfg,[dict(role='system',content=policy+response_style()),*history(recent,cmd.share),
                             dict(role='user',content=cmd.text)],tools)
         calls=reply.get('tool_calls') or []
@@ -180,18 +181,7 @@ event：仅明确要求创建单项日程时使用，默认时长一小时，仅
         if mode=='study' and prior and any(x in cmd.text for x in ('修改','调整','改成','改为','重新','换成','变成','改到','还是','不要','只要','再短','再长')):
             args={**prior,**{k:v for k,v in args.items() if v is not None}}
     active[chat_id]={'search':'正在检索本地记录','study':'正在核对空闲时段和截止时间','read':'正在读取 Canvas 和老师附件','event':'正在准备日程'}.get(mode,'正在整理资料')
-    if mode=='study':
-        return dict(**draft(Study.model_validate(args)),local=True)
-    if mode=='event':
-        e=Event.model_validate(args)
-        return dict(text='请核对这条日程，确认后加入日程表。',local=True,
-                    plan=[dict(title=e.title,start=stamp(e.start),end=stamp(e.end),category=e.category,location=e.location,reminder=e.reminder)])
-    if mode=='mail_daily':
-        result=report(MailQuery(day=Report.model_validate(args).day),True)
-        result['mail_daily']=True
-    elif mode=='mail_search':
-        result=report(MailQuery.model_validate(args))
-    elif mode=='explain':
+    if mode=='explain':
         if not cmd.share or not configured(cfg):
             raise HTTPException(400,'请先配置模型，并允许当前会话使用检索片段。')
         old=next((r for r in recent if r['id']==args.get('turn')),None)
@@ -200,10 +190,10 @@ event：仅明确要求创建单项日程时使用，默认时长一小时，仅
         result=dict(text=old.get('evidence') or old['answer'],refs=old['refs'])
         if old.get('assignment'):
             result['assignment']=old['assignment']
-    elif mode=='read':
-        result=read_assignment(Reading.model_validate(args),previous)
     else:
-        result=search(Search.model_validate(args))
+        result=execute(mode,args,previous)
+        if mode in ('study','event'):
+            return {**result,'local':True}
     if cmd.share and not result.get('pick') and (result.get('refs') or mode=='explain'):
         active[chat_id]='正在结合资料回答'
         result=synthesis(cfg,cmd,recent,result)
@@ -232,7 +222,14 @@ def create():
 def show(cid:str):
     ensure(cid)
     data=rows('SELECT * FROM turns WHERE chat=? ORDER BY id',(cid,))
-    return dict(turns=[unpack(r) for r in data],progress=active.get(cid,''))
+    expired={r['turn'] for r in rows(
+        "SELECT turn FROM tasks WHERE chat=? AND (state='cancelled' OR (state='awaiting_confirmation' AND updated<=?))",
+        (cid,stamp(now())-86400))}
+    turns=[unpack(r) for r in data]
+    for turn in turns:
+        if turn['id'] in expired:
+            turn['withdrawn']=True
+    return dict(turns=turns,progress=active.get(cid,''))
 
 
 @router.get('/{cid}/progress')
@@ -253,6 +250,7 @@ def delete(cid:str):
     with guard,db() as c:
         if cid in active:
             raise HTTPException(409,'请等待当前回复完成')
+        c.execute('DELETE FROM tasks WHERE chat=?',(cid,))
         c.execute('DELETE FROM turns WHERE chat=?',(cid,))
         c.execute('DELETE FROM chats WHERE id=?',(cid,))
     return True
@@ -297,6 +295,7 @@ def confirm(cid:str,tid:int,selection:Selection):
         indexes=sorted(set(selection.indexes))
         if min(indexes)<0 or max(indexes)>=len(plan) or data.get('confirmed'):
             raise HTTPException(409,'该建议已确认或选择无效，请刷新会话')
+        store.approve(c,cid,tid,data)
         insert_checked(c,[plan[i] for i in indexes])
         data['confirmed']=indexes
         c.execute('UPDATE turns SET payload=? WHERE id=?',(json.dumps(data,ensure_ascii=False),tid))

@@ -1,0 +1,91 @@
+# Personal Workspace 开发交接
+
+**源码 v2.0 候选，桌面基线 v1.9。** 先看 [进度与矩阵](docs/DEVELOPMENT_PROGRESS.md)。本次只在 work/agent-releases/v2.0 的独立批次交付，未切换实例、正式 ZIP 或 dist。下文 v1.9 数量和哈希为历史基线。新聊天主入口在 routers/tasks.py，旧 send 兼容，confirm 共同复核。回退先停止新建，撤销未决提案，勿拿旧程序直接处理新库的待确认记录。
+
+**交接基线为 v1.9，核对日期为 2026-12-21。** 最近完成了邮件批量标为已读，已打包并在本机重启验证。当前没有遗留的用户功能请求。新对话先看本文件，再按需求查 [README.md](README.md) 和对应源码。README 面向使用者，本文记录开发入口、改动边界和验证方法。
+
+## 接手先定位
+
+工作区位于 `<WORKSPACE>`。下表以工作区为起点。下文的代码路径以本文件所在的项目根目录为起点。
+
+| 路径 | 用途 |
+| --- | --- |
+| `outputs/personal-workspace/` | **当前源码**。改这里的 Python、前端和测试。交接时本目录与工作区均未检测到 Git 仓库，改动前留意用户已有修改。 |
+| `outputs/personal-workspace/dist/PersonalWorkspace.exe` | 桌面快捷方式此前指向此处。关键问题是正在运行的进程用了哪一版，单改源码不会更新已打包的界面。 |
+| `outputs/personal-workspace/dist/data/` | **实际桌面用户数据**。不要清空、覆盖、递归打包或用作测试夹具。 |
+| `outputs/personal-workspace/data/` | 源码运行时按需创建，和桌面版分开。源码版空白不代表原数据丢失。 |
+| `outputs/PersonalWorkspace-Windows-x64.zip` | 已发版的便携包，含源码、测试、依赖清单和 EXE。交接前核对过 75 个条目，均与同名文件一致，无 `data/`。本交接文档新增于该版本之后。 |
+| `work/` | 本机虚拟环境、调试工具、历史构建和截图。`work/batch19/` 等是构建副本，后续改动以当前源码为准。 |
+
+**给新对话的开场白**可直接复制下段，再接具体需求。
+
+> 请先读 `outputs/personal-workspace/HANDOFF.md`，在同目录的现有 Personal Workspace 项目上继续开发。请保留用户数据，用临时数据验证改动。涉及桌面交付时，说明源码、EXE、压缩包、运行中版本分别更新到了哪一步。
+
+## 先跑一次测试
+
+本机已核对 Windows x64、Python 3.12.14、WebView2。以下 PowerShell 从工作区根目录运行。若已在项目目录，跳过第一行。
+
+```powershell
+Set-Location .\outputs\personal-workspace
+$python = (Resolve-Path ..\..\work\env\Scripts\python.exe).Path
+& $python -B -m unittest discover -s tests -v
+```
+
+基线复跑 **49 项全部通过**。测试分别覆盖综合功能 13 项、邮件 16 项、简报 7 项、对话 7 项、文档 2 项、作业提交 4 项。可在命令末尾加 `-p 'test_mail.py'` 等文件名缩小范围。Canvas 失败分支和异常处理测试会打印预期警告，以退出码、失败清单及最终 `OK` 为准。
+
+换机器时按 [README 的源码运行说明](README.md#从源码运行与打包) 在项目根目录建虚拟环境，优先使用 `requirements-lock.txt`。本地前端没有 npm 构建步骤。运行 `& $python -B main.py` 会开真实窗口、启动后台同步并使用源码版数据。仅验证接口时，参考 [测试夹具](tests/test_mail.py)，在 `create()` **之前**将 `config_manager.DATA` 指向临时目录，结束后恢复。使用 `TestClient(create(), headers={'x-workspace': secret})`，其中 `create` 和 `secret` 来自 `backend.app`。
+
+## 改哪里
+
+- [main.py](main.py) 负责单实例、Uvicorn 子线程、PyWebView、系统托盘和定时任务。实例锁按数据目录区分。关闭窗口会隐藏到托盘。托盘「退出」会先尝试保存日记，内存中的聊天草稿可能丢失。
+- [backend/app.py](backend/app.py) 的 `create()` 初始化数据库。路由统一挂在 `/api`，资源走 `/ui`。进程只监听 `127.0.0.1` 动态端口。遇到 403，先查请求 Host 和 `X-Workspace` 会话头，保留本地访问限制。
+- [frontend/index.html](frontend/index.html) 决定本地脚本加载顺序和侧栏版本号。[app.js](frontend/app.js) 定义 Vue 应用、导航 `tabs`、跨页参数 `go()/jump` 和请求封装 `api()`。组件脚本要在 `start.js` 挂载前注册。助手通过 `keep-alive` 保留会话状态。
+
+下表中前端文件位于 `frontend/`，后端文件位于 `backend/`。
+
+| 功能 | 前端入口 | 后端入口与注意点 |
+| --- | --- | --- |
+| 首页、提醒 | `home.js` | `routers/dashboard.py`、`scheduler.py` 共用 `events()`。首页未来七天只含日程和 DDL，体育提醒仍依赖该函数。 |
+| 日程、日记 | `planner.js`、`office.js` | `routers/schedule.py`、`diary.py`、`office.py`。每周重复会生成独立日程，通过 `weekly_events` 关联。保留单次和本次及以后两种范围。日记用版本校验避免覆盖外部修改，Word/WPS 编辑的是 DOCX 副本。 |
+| Canvas | `planner.js` 中的 `Assignments`、`details.js`、`submission.js` | `routers/ddl.py`、`routers/materials.py`、`fetchers/canvas.py`、`fetchers/submissions.py`。本地完成与平台提交分开。真实提交需要用户确认，结果不明时先查原平台，避免重复提交。 |
+| AI 对话与学习计划 | `chat.js` | 多轮对话走 `routers/chat.py`，检索和计划见 `agent/library.py`、`agent/study.py`。日记提取另走 `routers/agent.py` 和 `agent/assistant.py`。计划经用户确认才写入日程。 |
+| 早间简报 | `chat.js` 的 `MorningBrief`、`BriefContent` | `routers/briefing.py`。北京时间 08:00 起首次打开或恢复触发，`briefings.day` 去重。「今日简报」重看，「更新简报」覆盖原消息。模型失败保留本地记录。 |
+| 邮件 | `mail.js`、`mail.css` | `routers/mail.py` 管接口、筛选和确认，`fetchers/mail.py` 管 IMAP、MIME、同步及标记。回归测试见 [test_mail.py](tests/test_mail.py)。 |
+| 体育、设置 | `sports.js`、`settings.js` | `routers/sports.py`、`routers/settings.py`、`fetchers/f1.py`、`fetchers/tennis.py`。体育配置在体育中心，保存全局配置时不要覆盖它。 |
+
+## 最近两版邮件改动
+
+1. 打开邮件、读取附件和后台同步用只读连接及 `BODY.PEEK`。单封读信标记走 `PUT /api/mail/messages/{key}/read`。数据库 `unread` 保存最近一次原箱状态，`local_unread` 是可空的本机覆盖。列表、未读计数和助手检索使用 `coalesce(local_unread, unread)`。两者一致时清掉覆盖。
+2. 批量操作先调用 `POST /api/mail/read-batch/preview`，再由用户确认，调用 `POST /api/mail/read-batch/confirm/{token}`。预览按账号冻结范围，令牌单次使用、5 分钟过期，进程重启也会失效。空选择不能隐式扩大到全部。
+3. 「全选已加载」只选当前已加载的行。「全部标为已读」跨页遵循账号、分类和搜索条件。只有未搜索的收件箱选择同步原箱时，才额外查询服务器未下载的未读邮件。确认后新到的邮件不在目标集合内。
+4. 写回要核对账号和 `UIDVALIDITY`，按明确 UID 分批更新，每批最多 200 封。仅增减 `\Seen`，逐批回读核实。保留星标和其他标记。部分失败时只更新已核实的记录。
+5. 上一版用模拟邮箱、IMAP 协议测试和无头 Edge 验证过选择、取消、跨页、部分失败与小窗口布局。**没有对用户真实邮件执行批量写入验证**。本机辅助脚本 `../../work/batch19.py` 和 `batch19.js` 使用临时数据、模拟邮箱和 Playwright，界面文案变化后需同步调整选择器。
+
+## 数据和外部服务
+
+- [config_manager.py](backend/config_manager.py) 按 `sys.frozen` 选择数据根目录。打包后以 `sys.executable` 的父目录为准。临时解压目录只供读取静态资源。日记正本是 `data/diary/YYYY-MM-DD.md`。
+- [database.py](backend/database.py) 使用 SQLite WAL。表结构变更要在 `init()` 兼顾既有数据库和空库，可参考 `local_unread` 的增列逻辑。时间戳单位为秒，前端 JavaScript 常用毫秒，日期边界统一用北京时间。
+- `config.json` 含明文 Canvas 令牌与模型密钥。邮箱凭据受 Windows DPAPI 保护，正文、日记和对话仍属敏感数据。排查问题优先检查状态、计数及脱敏错误，避免把正文、密钥、日志或数据库放进共享文档和发布包。
+- 自动 AI 简报由 `ai_briefing` 独立控制，默认开启。配置模型后可能发送日记节选、邮件摘要、日程和待办。普通聊天的资料共享开关单独生效。验证功能优先模拟模型、邮箱与 Canvas，避免触发真实请求或写入。
+- 调度器每 60 秒检查通用同步间隔，每 20 秒检查提醒，邮件每 600 秒同步。早间简报由前台事件触发。排查缺失简报时，先查运行版本、北京时间、当天是否已生成和各数据源同步情况。
+
+## 桌面交付
+
+以下命令在项目根目录使用上文的 `$python`。先复制构建输入到独立目录，避免直接运行根目录的 `build.py` 覆盖正在使用的 EXE。
+
+```powershell
+$stage = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("pw-" + [guid]::NewGuid().ToString("N")))
+Copy-Item -Path .\backend, .\frontend, .\main.py, .\build.py -Destination $stage.FullName -Recurse
+& $python -B (Join-Path $stage.FullName 'build.py')
+if ($LASTEXITCODE -ne 0) { throw '打包失败' }
+$exe = Join-Path $stage.FullName 'dist\PersonalWorkspace.exe'
+$test = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+if ($test.ExitCode -ne 0) { throw '自检失败，请检查暂存目录 dist\data 下的日志' }
+Get-Content (Join-Path $stage.FullName 'dist\data\self-test.txt') -First 1
+Get-FileHash -LiteralPath $exe
+```
+
+- 自检会新建同级 `data`，暂停定时任务并抑制早间简报。成功应返回 0 且首行为 `OK` 开头。退出码 2 表示同目录已有实例。`--sync-once` 会实际联网，不能代替自检。
+- 交付新版本时同步更新界面版本号、README 和相关测试。先核实快捷方式目标，正常从托盘退出，备份旧程序和完整数据目录。只替换目标 EXE，保留用户数据。启动后检查窗口、版本以及关键操作。仅替换磁盘文件不会更新还在运行的旧进程。
+- 发布 ZIP 按明确文件列表生成，含源码、静态资源及许可、测试、依赖清单、说明文档和通过自检的 EXE。排除所有数据目录、日志、缓存和开发环境。检查 ZIP 内的 EXE 与交付文件哈希一致。`../../work/verify_batch19.py` 写死了上一版哈希和文件数，只能作历史参考。新加文件如本交接文档需要显式纳入。
+- v1.9 桌面 EXE 的 SHA-256 为 `4A279AB622BFA6E07E27F83FDB7FDF0BA86AD5C480F67E830C1C900A81A64942`。仅用于辨认这次交接时的既有程序。之后重新构建请记录新哈希及验证结果。

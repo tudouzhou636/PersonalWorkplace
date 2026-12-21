@@ -363,6 +363,8 @@ def mark(key:int,change:Mark):
 
 
 class MailQuery(BaseModel):
+    first_day:date|None=None
+    last_day:date|None=None
     keyword:str=''
     day:date|None=None
     category:Literal['all','important','todo','unread','done']='all'
@@ -381,6 +383,12 @@ def report(query:MailQuery,daily=False):
         t=midnight(day)
         clause+=' AND received>=? AND received<?'
         params.extend([t,t+86400])
+    if query.first_day:
+        clause+=' AND received>=?'
+        params.append(midnight(query.first_day))
+    if query.last_day:
+        clause+=' AND received<?'
+        params.append(midnight(query.last_day)+86400)
     if query.keyword:
         clause+=" AND instr(lower(subject||' '||sender||' '||body),lower(?))>0"
         params.append(query.keyword)
