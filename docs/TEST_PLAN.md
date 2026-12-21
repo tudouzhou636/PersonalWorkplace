@@ -54,3 +54,12 @@
 - M14 test_local 并发确认与重复索引、test_stale 改截止与撤销、旧 test_plan_and_conflicts 插入冲突。
 - M15 test_local、test_missing、test_process_interruption 验证无模型、空结果、断网和独立进程中断。test_upgrade 与 test_old_snapshot 覆盖 WAL 快照、缺列、失败回滚、重复升级及旧快照完整性。
 - 以上使用合成夹具，未连接真实服务。M21 及后续阶段未执行。
+
+
+## 阶段 2 · v2.1 候选
+
+在 P 下运行 `& $python -B -m unittest discover -s tests -v` 和 `& $python -B eval_agent.py`。临时 SQLite + TestClient，固定业务时钟、模拟模型序列、Canvas 详情和工具。超时、限流用真实短等待。改前 65/65，改后 87/87，退出均为 0。单独评测为新增 22 项的子集，退出 0。目标 3/3、工具 4/4、参数 2/2、状态 3/3、权限 2/2、恢复 4/4、副作用 4/4。脚本通过率只衡量这些合成场景，真实模型能力、用量与成本未知。逐例 tools 为最后可见步骤的累计尝试，清理后不再可见；details 是模拟详情调用次数。
+
+M21 用进行中的 SQLite backup 模拟 3/5 步后重启。模型 1 次，前两工具各 1 次，未落完成标记的第 4 步详情请求合计 2 次，第 5 步只执行 1 次。无新范围返回 403，日记变化后拒绝 409，会话删除后 404。M22 中途触发器破坏关联后回滚，并发 200/409，模拟丢响应后重新初始化再确认返回 409，原回执保留。M23 超时恢复与 429 各 2 次，等待超过预算、取消退避、403 各 1 次。格式修复和持续无效均为模型 2 次，拒权不执行工具，伪引用不进入结果。
+
+脱敏失败恢复记录（test_recovery_partial）：queued → running → ①邮件缓存 1 次 → ②作业检索 1 次 → ③在线读取 timeout，等待 0.5 秒，再 timeout → partial，保留步骤 1、2，恢复点 3 → init → 用户重新授权并 retry → ③第 3 次读取成功 → ④排程 1 次 → awaiting_confirmation。合计 6 次工具、模型 0 次、学习关联新增 0 条。另用无头 Edge 900×680 和 740×620 验证换案、勾选、确认、缺授权、任务记录及 keep-alive。未访问真实服务。

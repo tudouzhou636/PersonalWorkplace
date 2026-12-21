@@ -164,10 +164,10 @@ def read_assignment(s,previous,check=lambda: None,allowed=None):
            '格式：'+('、'.join(data['extensions']) or '未列明'),'作业要求\n'+excerpt(body,s.focus,4000)]
     files=data['files']
     parts.append('老师的附件：'+('、'.join(f['name'] for f in files) or '未找到'))
-    partial=False
+    partial=bool(data.get('warnings'))
     if s.attachments:
         chosen=[f for f in files if s.file_keyword.casefold() in f['name'].casefold()]
-        partial=not chosen or len(chosen)>4
+        partial=partial or not chosen or len(chosen)>4
         if s.file_keyword and not chosen:
             parts.append('未找到指定附件。')
         if len(chosen)>4:

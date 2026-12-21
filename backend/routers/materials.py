@@ -124,8 +124,15 @@ def details(id:str):
         try:
             a=_request(client,cfg,'GET',path,params={'include[]':'submission'})
             html,refs=_requirements(cfg,a)
+        except httpx.HTTPStatusError as exc:
+            status=exc.response.status_code
+            headers={'Retry-After':exc.response.headers.get('Retry-After','0')}
+            raise HTTPException(status if status in (401,403,408,429,502,503,504) else 400,
+                                'Canvas 请求受限',headers=headers) from None
+        except (httpx.TimeoutException,httpx.NetworkError):
+            raise HTTPException(504,'Canvas 暂时不可用') from None
         except (httpx.HTTPError,ValueError,KeyError):
-            raise HTTPException(502,'无法读取作业要求，请检查网络、课程权限及 Canvas 令牌') from None
+            raise HTTPException(400,'无法读取作业要求，请检查网络、课程权限及 Canvas 令牌') from None
         try:
             sub=_request(client,cfg,'GET',path+'/submissions/self',params={'include[]':'submission_history'})
         except (httpx.HTTPError,ValueError):

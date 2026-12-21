@@ -65,10 +65,12 @@ def draft(s:Study, allowed=None):
         slots.append([free,max(0,s.daily-used)])
     plan=[]
     notes=[]
+    expected=0
     for t in items:
         estimate=next((v for k,v in s.workload.items() if k and k.casefold() in t['title'].casefold()),s.minutes)
         assigned=sum((e['end']-e['start'])//60 for e in busy if e['assignment']==t['id'] and e['end']>ts)
         left=max(0,estimate-assigned)
+        expected+=left
         cutoff=t['due']-1800
         for day in slots:
             if not left or len(plan)>=60:
@@ -99,15 +101,16 @@ def draft(s:Study, allowed=None):
         lines.append('已有学习日程覆盖预计用时。')
     if past or missing:
         lines.append(f'未排入 {past} 项已过期、{missing} 项无截止时间的作业。')
-    return dict(text='\n'.join(lines+notes[:8]),plan=plan,settings=s.model_dump(mode='json'),
+    return dict(text='\n'.join(lines+notes[:8]),plan=plan,expected=expected,excluded=past+missing,settings=s.model_dump(mode='json'),
                 refs=[dict(kind='ddl',key=t['id'],title=t['title'],detail=t['course']+' · 截止 '+fmt(t['due'])) for t in items[:12]])
 
 
 def insert_checked(c,items):
     cfg=config()
     t=stamp(now())
+    ids=[]
     for e in items:
-        if e['start']<=t:
+        if e['start']<=t or e['end']<=e['start']:
             raise HTTPException(409,'部分时段已经过去，请重新生成建议')
         if e.get('assignment'):
             task=c.execute("SELECT due FROM ddl WHERE id=? AND source=? AND submitted=0 AND local=''",
@@ -121,3 +124,29 @@ def insert_checked(c,items):
                            (e['title'],e['start'],e['end'],e['category'],e['reminder'],e.get('location',''))).lastrowid
         if e.get('assignment'):
             c.execute('INSERT INTO study_blocks VALUES(?,?)',(event_id,e['assignment']))
+
+        ids.append(event_id)
+    for key,e in zip(ids,items):
+        row=c.execute('''SELECT s.title,s.start,s.end,s.category,s.reminder,s.location,b.assignment
+                         FROM schedule s LEFT JOIN study_blocks b ON s.id=b.event_id WHERE s.id=?''',(key,)).fetchone()
+        if not row or any(row[k]!=e.get(k,'' if k=='location' else None) for k in row.keys()):
+            raise RuntimeError('verification')
+    if len(set(ids))!=len(items):
+        raise RuntimeError('count')
+    return ids
+
+def check_limits(c,settings,items):
+    # Include study sessions added since drafting, even when they do not overlap.
+    totals={}
+    for item in items:
+        if not item.get('assignment'):
+            continue
+        day=datetime.fromtimestamp(item['start'],TZ).date()
+        a=midnight(day)
+        if day not in totals:
+            totals[day]=c.execute('''SELECT coalesce(sum((min(s.end,?)-max(s.start,?))/60),0)
+                FROM schedule s JOIN study_blocks b ON b.event_id=s.id
+                WHERE s.start<? AND s.end>?''',(a+86400,a,a+86400,a)).fetchone()[0]
+        totals[day]+=(item['end']-item['start'])//60
+        if totals[day]>settings.daily:
+            raise HTTPException(409,'当天学习总时长已变化，请重新规划')

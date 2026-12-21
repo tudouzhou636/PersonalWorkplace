@@ -9,7 +9,7 @@
 <div class="brand"><b><ico n="Layers" ></ico></b>Personal<br>Workspace</div>
 <small>工作空间</small>
 <button v-for="(tab,key) in tabs" :class="{active:page===key}" @click="go(key)"><ico :n="tab[0]"></ico>{{tab[1]}}</button>
-<footer><i></i> 本地工作台 <span>v2.0</span></footer>
+<footer><i></i> 本地工作台 <span>v2.1</span></footer>
 </aside>
 <main>
 <header class="line"><h1>{{tabs[page][1]}}</h1><div class="grow"></div><ico n="CalendarDays"></ico>{{dateText}}</header>

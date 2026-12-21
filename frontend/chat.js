@@ -118,15 +118,15 @@ app.component('ChatReply',{props:['content'],setup(props){
   return {html}
 },template:'<article v-if="html" v-html="html"></article><div v-else class="plainChat">{{content}}</div>'})
 
-app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit'],setup(props,{emit}){
+app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit','refresh'],setup(props,{emit}){
   const selected=ref(props.turn.confirmed||props.turn.plan.map((x,i)=>i)),saving=ref(false),error=ref('')
   async function confirmPlan(){
     saving.value=true;error.value=''
     try{
-      const result=await api('chat/'+props.cid+'/'+props.turn.id+'/confirm','POST',{indexes:selected.value})
+      const result=await api('chat/'+props.cid+'/'+props.turn.id+'/confirm','POST',{indexes:selected.value,task:props.turn.task})
       props.turn.confirmed=result
       emit('changed')
-    }catch(e){error.value=e.message}finally{saving.value=false}
+    }catch(e){error.value=e.message;say('请核对最新草案和回执，结果未知时请勿重复提交。'+e.message);emit('refresh')}finally{saving.value=false}
   }
   return {selected,saving,error,confirmPlan,chatTime}
 },template:`
@@ -193,15 +193,36 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   const jobs=reactive({}),task=computed(()=>jobs[cid.value])
   const scope=ref([]),includeFiles=ref(false),weekly=ref(false)
   const sources={mail:'全部邮箱缓存',ddl:'作业',canvas:'Canvas 在线附件',study:'作业与课表排程',event:'日程草案',schedule:'日程',diary:'日记',notes:'随手记',f1:'F1',tennis:'网球'}
-  const states={queued:'排队中',running:'执行中',needs_input:'请选择作业',paused:'已暂停',awaiting_confirmation:'请勾选上方草案',succeeded:'完成',partial:'部分完成',failed:'失败',cancelled:'已取消',interrupted:'上次运行中断，请重新发起'}
-  const errors={budget:'已达到执行上限',timeout:'调用超时',denied:'超出所选范围',loop:'重复调用无进展',invalid:'工具或参数无效',invalid_output:'模型输出或参数无效',offline:'读取受限，请检查 Canvas 连接',missing:'未找到可读作业',expired:'授权已过期',upstream:'服务不可用',stale:'配置已变化',internal:'执行错误'}
+  const states={queued:'排队中',running:'执行中',needs_input:'请选择作业',paused:'已暂停',awaiting_confirmation:'请勾选上方草案',succeeded:'完成',partial:'部分完成',failed:'失败',cancelled:'已取消',interrupted:'上次运行中断'}
+  const errors={conflict:'时段冲突，请调整计划',bad_reference:'引用无法核验',rate_limit:'服务限流，请稍后继续',budget:'已达到执行上限',timeout:'调用超时',denied:'超出所选范围',loop:'重复调用无进展',invalid:'工具或参数无效',invalid_output:'模型输出或参数无效',offline:'读取受限，请检查 Canvas 连接',missing:'请核对作业、参数与 Canvas 配置',expired:'授权已过期',upstream:'服务不可用',stale:'配置已变化',internal:'执行错误'}
   const ongoing=j=>j&&['queued','running','needs_input','paused'].includes(j.state)
   function accept(j){
     if(j&&(!jobs[j.chat]||jobs[j.chat].id!==j.id||jobs[j.chat].revision<=j.revision))jobs[j.chat]=j
   }
+  const historyList=ref([])
+  async function historyTasks(clear=false){
+    const id=cid.value
+    try{
+      if(clear){
+        if(!confirm('清除本会话已结束或中断任务的步骤及恢复点？聊天和日程保留。'))return
+        await api('chat/'+id+'/clear-checkpoints','POST')
+        await switchTo(id)
+      }
+      const result=await api('chat/'+id+'/history/tasks')
+      if(id===cid.value)historyList.value=result
+    }catch(e){err.value=e.message}
+  }
   async function control(action,choice='',j=task.value){
     try{
-      const row=await api('tasks/'+j.id+'/'+action+'?cid='+j.chat,'POST',{revision:j.revision,choice})
+      const row=await api('tasks/'+j.id+'/'+action+'?cid='+j.chat,'POST',{revision:j.revision,choice,scope:[...scope.value]})
+      historyList.value=[]
+      if(['retry','continue'].includes(action)){
+        accept(row)
+        sessions.pending[j.chat]={text:'继续本地工具',share:false}
+        try{await monitor(row)}finally{delete sessions.pending[j.chat]}
+        return
+      }
+      if(action==='replan'){if(cid.value===j.chat)await switchTo(j.chat);return}
       if(jobs[j.chat]?.id===j.id)accept(row)
       if(row.state==='cancelled'&&row.turn&&cid.value===j.chat){
         const t=turns.value.find(x=>x.id===row.turn)
@@ -243,7 +264,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   async function switchTo(id){
     if(id!==cid.value){revoke();scope.value=[];includeFiles.value=false}
     const token=++serial
-    sessions.active=id;panel.value='';err.value='';turns.value=[];loading.value=true;limit.value=16
+    historyList.value=[];sessions.active=id;panel.value='';err.value='';turns.value=[];loading.value=true;limit.value=16
     try{
       const data=await api('chat/'+id)
       if(token!==serial)return
@@ -324,6 +345,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
     const id=cid.value,request={text:text.trim(),mode,options:JSON.parse(JSON.stringify(options)),share:share.value}
     request.scope=[...scope.value]
     request.request_id=crypto.randomUUID()
+    historyList.value=[]
     if(mode==='template'){
       request.mode='auto';request.template=true;request.share=false
       request.attachments=includeFiles.value;request.week=weekly.value
@@ -373,7 +395,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   }
   function key(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(draft.value)}}
   const reopenBrief=()=>window.dispatchEvent(new Event('open-briefing'))
-  return {task,states,errors,scope,sources,control,includeFiles,weekly,ongoing,reopenBrief,today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
+  return {jobs,historyList,historyTasks,task,states,errors,scope,sources,control,includeFiles,weekly,ongoing,reopenBrief,today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
 },template:`
 <div class="chatShell">
 <div class="chatGrid" :class="{collapsed}">
@@ -417,7 +439,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
    <button v-if="r.brief?.day===today" class="explain" :disabled="refreshing||!!wait" @click="updateBrief(r)">{{refreshing?'更新中…':'更新简报'}}</button>
    <details v-if="r.evidence"><summary>查看本地原文片段</summary><div class="plainChat">{{r.evidence}}</div></details>
    <small v-if="r.withdrawn">草案已撤销或过期</small>
-   <study-card v-if="r.plan?.length&&!r.withdrawn&&!(task?.turn===r.id&&task.state==='cancelled')" :turn="r" :cid="cid" @edit="choose('study',$event)"></study-card>
+   <study-card v-if="r.plan?.length&&!r.withdrawn&&!(task?.turn===r.id&&task.state==='cancelled')" :turn="r" :cid="cid" @refresh="switchTo(cid)" @changed="switchTo(cid)" @edit="choose('study',$event)"></study-card>
    <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
    <div v-if="!r.brief&&r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
      <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
@@ -428,9 +450,18 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  </div>
  <details class="taskCard" v-if="task" open>
    <summary>任务进度 · {{task.turn&&turns.find(t=>t.id===task.turn)?.confirmed?'已确认':states[task.state]}} · {{task.steps.length}} 步</summary>
-   <div v-for="s in task.steps" :key="s.id">{{s.id}}. {{s.label}} · {{states[s.state]}} · {{s.ms}} ms <small>{{s.summary}}</small></div>
+   <div v-for="s in task.steps" :key="s.id">{{s.id}}. {{s.label}} · {{states[s.state]}} · {{s.ms}} ms <small>{{s.summary}} {{s.next}} {{s.at?chatTime(s.at):''}} <span v-if="s.expected">预计 {{s.expected}} / 实排 {{s.minutes}} 分钟</span> · 重试 {{s.retries||0}} 次 <span v-if="s.replans">修正 {{s.replans}} 次</span></small></div>
    <p v-if="task.error" class="red">{{errors[task.error]||task.error}}，请检查后重新发起。</p>
    <div class="line wrap">
+    <button @click="historyTasks()">任务记录</button>
+    <button v-if="historyList.length" @click="historyTasks(true)" :disabled="!!wait">清理恢复点</button>
+    <button v-for="h in historyList" :disabled="!!wait" @click="jobs[cid]=h;historyList=[]">{{chatTime(h.updated)}} · {{states[h.state]}} · {{h.steps.length}} 步</button>
+    <template v-if="task.recoverable">
+      <span>恢复点 · 第 {{task.cursor}} 步。请在下方重新勾选 {{task.required.map(k=>sources[k]).join('、')}}，继续时不向模型发送资料。</span>
+      <button :disabled="!!wait" @click="control(task.state==='interrupted'?'continue':'retry')">{{task.state==='interrupted'?'继续任务':'重试失败部分'}}</button>
+      <button @click="control('cancel')">取消任务</button>
+    </template>
+    <button v-if="task.state==='awaiting_confirmation'&&turns.some(t=>t.id===task.turn&&t.settings&&!t.replanned&&!t.confirmed)" @click="control('replan')">重新规划</button>
     <button v-if="task.state==='running'" @click="control('pause')">暂停</button>
     <button v-if="task.state==='paused'" @click="control('resume')">继续</button>
     <button v-for="x in task.choices" @click="control('input',x.key)">{{x.title}} · {{x.detail}}</button>

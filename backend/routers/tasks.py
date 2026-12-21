@@ -3,7 +3,9 @@ import time
 from fastapi import APIRouter,HTTPException
 from pydantic import Field,BaseModel
 from . import chat
-from ..agent import runner,store
+from ..agent import runner,store,feedback
+from ..database import cleanup_tasks
+import json
 from ..database import db,stamp,now
 
 router=APIRouter()
@@ -20,6 +22,7 @@ class Request(chat.Message):
 class Control(BaseModel):
     revision:int
     choice:str=''
+    scope:list[str]=Field(default_factory=list,max_length=12)
 
 
 @router.post('/chat/{cid}/tasks',status_code=202)
@@ -53,7 +56,7 @@ def start(cid:str,cmd:Request):
                 cmd.scope={'search':['ddl','schedule','notes','diary','f1','tennis'],'read':['canvas'],
                            'study':['study'],'mail_search':['mail'],'mail_daily':['mail']}.get(cmd.mode,[])
             job=runner.Job(cid,cmd)
-            c.execute("INSERT INTO tasks VALUES(?,?,?,?,'queued',0,'[]','',?,NULL,NULL)",
+            c.execute("INSERT INTO tasks(id,chat,request,fingerprint,state,revision,steps,error,updated,turn,digest) VALUES(?,?,?,?,'queued',0,'[]','',?,NULL,NULL)",
                       (job.id,cid,cmd.request_id,fingerprint,stamp(now())))
             result=store.view(store.get(c,cid,job.id))
         runner.live[job.id]=job
@@ -90,8 +93,34 @@ def control(tid:str,action:str,cid:str,body:Control):
             if action!='cancel' and row['revision']!=body.revision:
                 raise HTTPException(409,'进度已更新')
             state=row['state']
-            if state=='awaiting_confirmation' and action=='cancel':
-                c.execute("UPDATE tasks SET state='cancelled',revision=revision+1 WHERE id=?",(tid,))
+            if action=='replan' and state=='awaiting_confirmation':
+                if cid in chat.active:
+                    raise HTTPException(409,'请等待当前任务结束')
+                payload=json.loads(c.execute("SELECT payload FROM turns WHERE id=? AND chat=?",(row['turn'],cid)).fetchone()[0])
+                if not payload.get('settings') or payload.get('replanned'):
+                    raise HTTPException(409,'请调整参数重新发起')
+                store.approve(c,cid,row['turn'],payload)
+                chat.redraft(c,cid,row['turn'],payload)
+                return store.view(store.get(c,cid,tid))
+            if action in ('continue','retry') and state in ('interrupted','failed','partial') and row['checkpoint']:
+                if runner.closing or cid in chat.active or len(runner.live)>=16:
+                    raise HTTPException(409,'任务忙')
+                if stamp(now())-row['updated']>=7*86400:
+                    raise HTTPException(409,'恢复点已过期')
+                job=runner.Job(cid,Request(text='继续未完成步骤',request_id=row['request'],scope=body.scope))
+                try:
+                    feedback.restore(job,row)
+                except (ValueError,KeyError):
+                    raise HTTPException(409,'恢复点不可用，请重新发起') from None
+                c.execute("UPDATE tasks SET state='queued',revision=revision+1,error='',turn=NULL,digest=NULL WHERE id=?",(tid,))
+                result=store.view(store.get(c,cid,tid))
+                c.commit()
+                runner.live[tid]=job
+                chat.active[cid]='任务处理中'
+                threading.Thread(target=job.run,daemon=True).start()
+                return result
+            if (state=='awaiting_confirmation' or state in ('interrupted','failed','partial') and row['checkpoint']) and action=='cancel':
+                c.execute("UPDATE tasks SET state='cancelled',checkpoint=NULL,revision=revision+1 WHERE id=?",(tid,))
                 return store.view(store.get(c,cid,tid))
         job=runner.live.get(tid)
         if not job:
@@ -119,3 +148,14 @@ def control(tid:str,action:str,cid:str,body:Control):
         runner.changed.notify_all()
         with db() as c:
             return store.view(store.get(c,cid,tid))
+
+@router.get('/chat/{cid}/history/tasks')
+def history_tasks(cid:str):
+    with db() as c:
+        return [store.view(r) for r in c.execute('SELECT * FROM tasks WHERE chat=? ORDER BY rowid DESC',(cid,))]
+
+
+@router.post('/chat/{cid}/clear-checkpoints')
+def clear(cid:str):
+    with db() as c:
+        return cleanup_tasks(c,stamp(now()),cid)

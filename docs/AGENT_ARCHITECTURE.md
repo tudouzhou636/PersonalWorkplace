@@ -108,3 +108,10 @@ WorkspaceChat 使用 tasks.start，旧 send 和新任务共享 chat.active 互�
 queued → running ↔ paused，running → needs_input → running。结束为 succeeded、partial、failed、cancelled 或 awaiting_confirmation。后者可撤销或通过原确认事务到 succeeded / partial，冲突回滚并允许重新勾选。退出调用 shutdown 停止接单并取消活动项。非正常启动中断态为 interrupted，不能续跑。默认 16 个活动名额、同时最多两个调用，调度线程与调用线程分离。暂停在调用边界生效，已经开始的 I/O 可能继续，结果须过取消和截止检查。共享时状态轮询续租 15 秒，切页或撤共享主动取消，非共享暂停或选作业最多等待一天。已发送内容无法撤回。
 
 下一阶段从 runner.Job.run / finish、policy.Stop、store.approve 接入验证与纠错。当前不自动重试、不恢复内存游标，不做长期记忆、索引或规则。
+
+
+## v2.1 阶段 2 候选（优先于历史记录）
+
+沿用 tasks.start → runner.Job.run → action → feedback.verify → observe → store.save → chat.confirm。模型只提供规划或回复，模型回复不证明写入。调用前扣预算，步骤结束将公开进度与加密恢复点同事务保存。错误参数只允许一次模型格式修正，未知工具和拒权直接停止。临时只读错误至少等待 0.5 秒，尊重 Retry-After，最多再调用一次，暂停、取消、截止和总次数仍生效。共享失效不再进入模型。正常关闭与异常重启均不主动续跑。恢复重新要求相同 scope，不恢复 share 或模型上下文，只接续剩余的已验证工具参数。来源指纹变更需新建，未完成网络读可能重新请求。停止重复调用仍依靠参数去重和累计预算。
+ 
+任务确认使用 BEGIN IMMEDIATE 和保存点。检查有效期、会话、任务、唯一 turn、摘要、索引、当前时间、作业状态、截止、每日上限及忙碌间隔，回读新增日程和学习关联后同事务保存回执。取消与确认按 SQLite 写锁先后生效。任务冲突回滚选择范围、废止旧 turn，同事务至多生成一份限定原作业的新案。无时段或再次冲突停止。旧无任务的 send 保留冲突后改选语义。原邮箱和平台写入不接入循环，结果不明只核对原平台。

@@ -1,4 +1,4 @@
-"""One in-memory continuation per live task. Only public progress crosses restarts."""
+"""One in-memory continuation per live task. Validated local actions can resume without model history."""
 import json
 import secrets
 import threading
@@ -7,7 +7,7 @@ from datetime import timedelta
 from fastapi import HTTPException
 from ..database import rows,now
 from ..routers import chat
-from . import store
+from . import store,feedback
 from .policy import Limits,Stop,authorize
 from .tools import REGISTRY,schemas,execute
 
@@ -23,7 +23,8 @@ def shutdown():
     with changed:
         closing=True
         for job in list(live.values()):
-            job.cancel()
+            store.save(job,'interrupted')
+            job.release()
         changed.notify_all()
 
 
@@ -39,6 +40,7 @@ class Job:
         self.lease=time.monotonic()+limits.lease
         self.paused_time=0
         self.deadline=time.monotonic()+limits.seconds
+        self.step_start=time.monotonic()
         self.used=self.rounds=self.context=0
         self.tokens=limits.tokens
         self.seen={}
@@ -51,6 +53,14 @@ class Job:
         self.reply=''
         self.ids=set()
         self.batch=[]
+        self.inputs={}
+        self.versions={}
+        self.repairs=0
+        self.restored=False
+        self.started=time.monotonic()
+
+    def remaining(self):
+        return max(0,self.deadline-time.monotonic())
 
     def plan(self,actions):
         for name,args,call in actions:
@@ -60,6 +70,7 @@ class Job:
             step=dict(id=n,name=name,label=REGISTRY[name].label if name in REGISTRY else '理解问题与选择下一步',
                       depends=[n-1] if n>1 else [],state='queued',ms=0,summary='')
             self.steps.append(step)
+            self.inputs[n]=args
             self.batch.append((step,args,call))
 
     def cancel(self):
@@ -76,6 +87,8 @@ class Job:
 
     def check(self):
         while self.state in ('paused','needs_input'):
+            if self.id not in live or closing:
+                raise Stop('cancelled')
             if time.monotonic()>self.lease:
                 raise Stop('expired')
             changed.wait(.25)
@@ -134,12 +147,16 @@ class Job:
         cfg=chat.config()
         if (cfg.llm_url,cfg.model,cfg.llm_key)!=(self.cfg.llm_url,self.cfg.model,self.cfg.llm_key):
             raise Stop('stale')
+        self.tokens-=cap
+        with changed:
+            self.check()
+            store.save(self,'running',internal=True)
         msg=self.invoke(step,lim.model_timeout,lambda check:chat.complete(
             self.cfg,list(self.messages),self.schemas,limit=cap,timeout=min(lim.model_timeout,lim.seconds)))
         usage=msg.get('_tokens',cap)
         if not isinstance(usage,int) or not 0<usage<=cap or len(json.dumps(msg,ensure_ascii=False))>cap*6:
             raise Stop('budget')
-        self.tokens-=usage
+        self.tokens+=cap-usage
         calls=msg.get('tool_calls') or []
         if not calls:
             answer=msg.get('content')
@@ -161,14 +178,22 @@ class Job:
             key=call.get('id') or secrets.token_hex(8)
             if not isinstance(key,str) or key in self.ids or call.get('type','function')!='function':
                 raise Stop('invalid_output')
-            self.ids.add(key)
+            if any(x[2]==key for x in actions):
+                raise Stop('invalid_output')
             name=f['name']
+            if name not in REGISTRY:
+                raise Stop('invalid')
+            if REGISTRY[name].risk not in self.scope and name!='search':
+                raise Stop('denied')
             args=json.loads(f['arguments'])
+            if not isinstance(args,dict):
+                raise ValueError()
             if name=='study' and isinstance(args,dict) and any(x in self.cmd.text for x in ('调整','改为','修改','改成','重新','换成','改到','再短','再长')):
                 args={**self.prior,**args}
             authorize(name,args.copy(),self.scope)
             actions.append((name,args,key))
             clean.append(dict(id=key,type='function',function=dict(name=name,arguments=f['arguments'])))
+        self.ids.update(x[2] for x in actions)
         self.messages.append(dict(role='assistant',content=None,tool_calls=clean))
         self.plan(actions)
         step['summary']=f'已规划 {len(actions)} 步'
@@ -195,7 +220,7 @@ class Job:
         text=result['text']
         if text not in self.parts:
             self.parts.append(text)
-        partial=(result.get('partial') or (not refs and not plan)
+        partial=(result.get('partial')
                  or any(x in text for x in ('还差','未排入','未同步','不完整','展示前','未找到指定','超过 32 MB','暂不支持')))
         self.gap|=bool(partial)
         step.update(state='partial' if partial else 'succeeded',
@@ -204,6 +229,7 @@ class Job:
     def choose(self,step,choices):
         with changed:
             self.check()
+            step.update(code='needs_input',next='请选择作业',at=now().timestamp())
             self.choices=choices
             step['state']='needs_input'
             self.since=time.monotonic()
@@ -233,6 +259,8 @@ class Job:
             self.used+=1
             if self.used>self.limits.tools:
                 raise Stop('budget')
+            if name=='study' and self.data.get('settings'):
+                raise Stop('loop')
             if name=='study' and not self.selected:
                 candidates=rows("SELECT id,title,course FROM ddl WHERE source=? AND submitted=0 AND local=''",(self.cfg.canvas_url,))
                 matches=[r for r in candidates if (self.allowed is None or r['id'] in self.allowed)
@@ -242,8 +270,45 @@ class Job:
                     self.selected.add(self.choice)
             if name in ('study','read','search') and chat.config().canvas_url!=self.cfg.canvas_url:
                 raise Stop('stale')
-            result=self.invoke(step,spec.seconds,lambda check:execute(
-                name,self.current,self.previous,(self.selected or self.allowed) if name=='study' else self.allowed,check))
+            self.inputs[step['id']]=self.current
+            kinds=feedback.sources(name,self.current)
+            source_key=','.join(sorted(kinds))
+            before=feedback.version(kinds)
+            if self.versions.get(source_key,before)!=before:
+                raise Stop('stale')
+            for attempt in range(2):
+                with changed:
+                    self.check()
+                    if attempt:
+                        if chat.config().canvas_url!=self.cfg.canvas_url or feedback.version(kinds)!=before:
+                            raise Stop('stale')
+                        authorize(name,args.copy(),self.scope)
+                        if self.used>=self.limits.tools:
+                            raise Stop('budget')
+                        self.used+=1
+                    step.update(attempts=step.get('attempts',0)+1,at=int(now().timestamp()))
+                    store.save(self,'running',internal=True)
+                try:
+                    selection=(self.selected or self.allowed) if name=='study' else self.allowed
+                    result=self.invoke(step,spec.seconds,lambda check,current=self.current,previous=self.previous:
+                                       execute(name,current,previous,selection,check))
+                    break
+                except Exception as exc:
+                    code,delay=feedback.transient(exc,now().timestamp())
+                    step.update(code=code,retryable=spec.readonly,request_ok=False,next='请检查网络或稍后继续')
+                    if attempt or not spec.readonly or delay>=self.remaining():
+                        raise Stop(code)
+                    step.update(retries=step.get('retries',0)+1,last_error=code,wait=delay)
+                    with changed:
+                        self.check()
+                        store.save(self,'running')
+                        until=time.monotonic()+delay
+                        while time.monotonic()<until:
+                            self.check()
+                            changed.wait(max(0,min(.1,until-time.monotonic())))
+            if feedback.version(kinds)!=before:
+                raise Stop('stale')
+            self.versions[source_key]=before
             if len(json.dumps(result,ensure_ascii=False))>spec.size:
                 result['text']=result['text'][:spec.size//3]
                 result['partial']=True
@@ -256,6 +321,8 @@ class Job:
             self.choose(step,result['refs'])
             args['assignment_id']=self.choice
         self.gate()
+        step['request_ok']=True
+        feedback.verify(self,step,result,int(now().timestamp()))
         self.observe(name,result,step)
         if key and self.cmd.share:
             obs=dict(text=result['text'][:650],refs=[{k:str(r[k])[:156] for k in ('kind','key','title','detail')}
@@ -329,7 +396,8 @@ class Job:
         error=''
         try:
             self.gate()
-            self.prepare()
+            if not self.restored:
+                self.prepare()
             with changed:
                 self.check()
                 store.save(self,'running')
@@ -343,7 +411,17 @@ class Job:
                 if step['name']=='model':
                     if self.cmd.mode!='auto':
                         self.messages[-1]['content']+='\n只读资料：'+json.dumps([self.parts,self.data.get('refs',[]) or list(self.refs.values())],ensure_ascii=False)[:5000]
-                    self.model(step)
+                    try:
+                        self.model(step)
+                    except (ValueError,TypeError,KeyError) as exc:
+                        if self.repairs or self.rounds>=self.limits.rounds:
+                            raise Stop('invalid_output') from exc
+                        self.repairs+=1
+                        step.update(replans=1,last_error='invalid_output')
+                        self.messages.append(dict(role='system',content='参数格式错误，请按原目标和已授权范围修正一次。'))
+                        self.model(step)
+                    step.update(code='model_reply' if self.reply else 'planned',at=int(now().timestamp()),retryable=False,
+                                next='仅模型回复，未写入' if self.reply else '按授权核验',request_ok=True)
                     step['state']='succeeded'
                 else:
                     self.action(step,args,key)
@@ -368,6 +446,8 @@ class Job:
                             for s in self.steps:
                                 if s['state'] in ('running','queued','needs_input'):
                                     if s['state']=='running':
+                                        s.update(code=error,at=int(now().timestamp()),retryable=s.get('retryable',False),
+                                                 next=s.get('next','请检查参数、来源与授权'))
                                         s['ms']=max(0,round((time.monotonic()-self.paused_time-self.step_start)*1000))
                                     s['state']='cancelled' if s['state']=='queued' else 'failed'
                         if not error:

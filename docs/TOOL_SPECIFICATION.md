@@ -54,3 +54,10 @@ POST /api/chat/{cid}/tasks 收原 Message 加 request_id，scope 是 ddl、sched
 GET /api/chat/{cid}/tasks 返回最近任务。GET /api/tasks/{id}?cid=... 返回 state、revision、steps、error、turn 和等待中的 choices。POST /api/tasks/{id}/{pause|resume|input|cancel}?cid=... 传 revision，input 另传 choice（列表内作业 key）。取消容许过期版本以抢先撤权。确认仍为原路径，不能由工具调用。
 
 tools.REGISTRY 声明六种模型、只读风险、授权类型、秒数和结果字符上限（read 36000，其余 24000）。MailQuery 新增含首尾日的 first_day、last_day。观察最多文本 650 字、3 个引用的短字段及草案数。手动解读材料最多 5000 字符。内部沿用原结果字典，聚合 refs、assignment、settings、plan、evidence 和 partial，尚无独立 proof 版本链。policy.Limits 提供默认 6 工具、3 模型轮、90 秒、模型单次 30 秒、累计 24000 输入字符和 4000 输出 token、相同参数一次。按剩余轮次分配 max_tokens，无 usage 按配额扣除，实际执行依赖供应商遵守上限。错误入口 Stop 与 Job.run，包括 denied、invalid、invalid_output、missing、stale、loop、timeout、expired、offline、budget、upstream、internal。均不自动重试。
+
+
+## v2.1 阶段 2 候选（优先于历史记录）
+
+GET /api/chat/{cid}/history/tasks 取本会话记录。POST /api/chat/{cid}/clear-checkpoints 手动清理。POST /api/tasks/{tid}/{continue|retry|replan}?cid=... 使用 revision，前两项另传 scope。状态新增 recoverable、cursor、required、used。原 confirm 仍接受 indexes，新界面附 task，turn 标识不可变草案版本。可恢复时重新授权与模型 share 分离。恢复不触发自动确认。
+
+步骤 code / request_ok / at / retryable / next 与 attempts、retries、last_error、refs、expected、minutes 按阶段提供。search 核对范围与本地引用，冲突查询可无引用。read 要求唯一关联，附件不全标部分。mail_search 和 mail_daily 校验邮件 ID、账号同步下界和缺页。study 重新计算约束计划，对比实际与预计分钟，event 对照解析后的字段。二者检查时段，确认后 receipt.code 为 confirmed。ok、empty、partial、stale_cache、draft、needs_input、bad_reference、rate_limit、conflict 分开。模型回复用 model_reply，不能替代回执。确认响应丢失时界面提示结果未知并重新取得原会话，不重发。

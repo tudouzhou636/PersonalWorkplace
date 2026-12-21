@@ -18,10 +18,18 @@ def get(c,cid,tid):
 def view(row):
     result={k:row[k] for k in ('id','chat','state','revision','error','updated','turn')}
     result['steps']=json.loads(row['steps'])
+    result['recoverable']=bool(row['checkpoint']) and row['state'] in ('interrupted','failed','partial')
+    if result['recoverable']:
+        from ..fetchers.mail import protect
+        try:
+            cp=json.loads(protect(row['checkpoint'],True))
+            result.update(required=cp['scope'],cursor=cp['pending'][0][0],used=cp['used'])
+        except (KeyError,ValueError):
+            result['recoverable']=False
     return result
 
 
-def save(job,state,error='',result=None):
+def save(job,state,error='',result=None,*,internal=False):
     t=stamp(now())
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -35,12 +43,15 @@ def save(job,state,error='',result=None):
             answer=payload.pop('text')
             tid=c.execute('INSERT INTO turns(chat,question,answer,payload,created) VALUES(?,?,?,?,?)',
                           (job.cid,cmd.text,answer,json.dumps(payload,ensure_ascii=False),t)).lastrowid
-            key=digest([job.cid,tid,payload.get('plan')])
+            key=digest([job.cid,tid,payload.get('plan'),payload.get('settings')])
             c.execute("UPDATE chats SET updated=?,title=CASE WHEN title='新对话' THEN ? ELSE title END WHERE id=?",
                       (t,cmd.text.strip().splitlines()[0][:24],job.cid))
-        c.execute("""UPDATE tasks SET state=?,revision=revision+1,steps=?,error=?,updated=?,
+        from .feedback import checkpoint
+        cp=None if state in ('cancelled','succeeded','awaiting_confirmation') or error in (
+            'denied','invalid','invalid_output','budget','expired','bad_reference','loop','stale','conflict') else checkpoint(job)
+        c.execute("""UPDATE tasks SET checkpoint=?,state=?,revision=revision+?,steps=?,error=?,updated=?,
                      turn=?,digest=? WHERE id=?""",
-                  (state,json.dumps(job.steps),error,t,tid,key,job.id))
+                  (cp,state,int(not internal),json.dumps(job.steps),error,t,tid,key,job.id))
     job.state=state
 
 
@@ -50,7 +61,8 @@ def approve(c,cid,tid,data):
         return
     if (not row or row['chat']!=cid or row['id']!=data.get('task')
             or row['state']!='awaiting_confirmation' or stamp(now())-row['updated']>=86400
-            or row['digest']!=digest([cid,tid,data['plan']])):
+            or row['digest'] not in (digest([cid,tid,data['plan']]),
+                                     digest([cid,tid,data['plan'],data.get('settings')]))):
         raise HTTPException(409,'提案已失效，请重新规划')
     c.execute("UPDATE tasks SET state=?,revision=revision+1 WHERE turn=?",
               ('partial' if data.get('partial') else 'succeeded',tid))

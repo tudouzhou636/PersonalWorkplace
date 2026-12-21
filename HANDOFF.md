@@ -1,8 +1,10 @@
 # Personal Workspace 开发交接
 
-**源码 v2.0 候选，桌面基线 v1.9。** 先看 [进度与矩阵](docs/DEVELOPMENT_PROGRESS.md)。本次只在 work/agent-releases/v2.0 的独立批次交付，未切换实例、正式 ZIP 或 dist。下文 v1.9 数量和哈希为历史基线。新聊天主入口在 routers/tasks.py，旧 send 兼容，confirm 共同复核。回退先停止新建，撤销未决提案，勿拿旧程序直接处理新库的待确认记录。
+**源码 v2.1 候选，桌面基线 v1.9。** 先看 [进度与矩阵](docs/DEVELOPMENT_PROGRESS.md)。本次只在 work/agent-releases/v2.1 的独立批次交付，未切换实例、正式 ZIP 或 dist。下文 v1.9 数量和哈希为历史基线。新聊天主入口在 routers/tasks.py，旧 send 兼容，confirm 共同复核。回退先停止新建，撤销未决提案，勿拿旧程序直接处理新库的待确认记录。
 
-**交接基线为 v1.9，核对日期为 2026-12-21。** 最近完成了邮件批量标为已读，已打包并在本机重启验证。当前没有遗留的用户功能请求。新对话先看本文件，再按需求查 [README.md](README.md) 和对应源码。README 面向使用者，本文记录开发入口、改动边界和验证方法。
+**交接基线为 v1.9，历史核对日期为 2026-12-21。** 最近完成了邮件批量标为已读，已打包并在本机重启验证。当前没有遗留的用户功能请求。新对话先看本文件，再按需求查 [README.md](README.md) 和对应源码。README 面向使用者，本文记录开发入口、改动边界和验证方法。
+
+阶段 2 使用 feedback.py 与原 Job 循环，当前全量 87 项。离线评测用 `& $python -B eval_agent.py`。恢复要显式重新选择来源，不恢复模型共享。检查点在 user_version 2，回退须先隔离升级库和 WAL/SHM，取升级前一致备份，不能直接降版本。任务确认冲突后必须看新草案。进度与限制见 docs/DEVELOPMENT_PROGRESS.md。
 
 ## 接手先定位
 
@@ -31,7 +33,7 @@ $python = (Resolve-Path ..\..\work\env\Scripts\python.exe).Path
 & $python -B -m unittest discover -s tests -v
 ```
 
-基线复跑 **49 项全部通过**。测试分别覆盖综合功能 13 项、邮件 16 项、简报 7 项、对话 7 项、文档 2 项、作业提交 4 项。可在命令末尾加 `-p 'test_mail.py'` 等文件名缩小范围。Canvas 失败分支和异常处理测试会打印预期警告，以退出码、失败清单及最终 `OK` 为准。
+v1.9 历史基线复跑 **49 项全部通过**。测试分别覆盖综合功能 13 项、邮件 16 项、简报 7 项、对话 7 项、文档 2 项、作业提交 4 项。可在命令末尾加 `-p 'test_mail.py'` 等文件名缩小范围。Canvas 失败分支和异常处理测试会打印预期警告，以退出码、失败清单及最终 `OK` 为准。
 
 换机器时按 [README 的源码运行说明](README.md#从源码运行与打包) 在项目根目录建虚拟环境，优先使用 `requirements-lock.txt`。本地前端没有 npm 构建步骤。运行 `& $python -B main.py` 会开真实窗口、启动后台同步并使用源码版数据。仅验证接口时，参考 [测试夹具](tests/test_mail.py)，在 `create()` **之前**将 `config_manager.DATA` 指向临时目录，结束后恢复。使用 `TestClient(create(), headers={'x-workspace': secret})`，其中 `create` 和 `secret` 来自 `backend.app`。
 

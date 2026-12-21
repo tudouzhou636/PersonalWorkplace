@@ -12,6 +12,8 @@
 
 ## 2 · v2.1 验证纠错
 
+下列为原目标。实际文件为 agent/feedback.py、tests/test_feedback.py 和 eval_agent.py。暂停继续仍用 resume，中断后用 continue，需再次传 scope。详见进度和测试记录。
+
 - 依赖 1 的步骤与回执。新增 agent/verify.py、recovery.py、tests/test_recovery.py，扩展 runner、store、database.py、routers/tasks.py 和 frontend/chat.js。GET 状态增加错误码和可恢复性，POST /tasks/{id}/resume 携 revision 和新授权。
 - 核查 schema、来源、引用与时段。只对参数可修复错误给一次受限修正机会，不能扩大范围。按检查点处理断电、超时、版本漂移和响应丢失。安全读有限重试，未知写只对账。无自主写入或无限反思。M21–M23 通过；回滚禁 resume 和纠错，保留中断提示及回执。
 

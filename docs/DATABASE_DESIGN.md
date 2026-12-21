@@ -55,3 +55,8 @@ init 用 table_info 兼容补 schedule.location 与 mail_messages.local_unread�
 init 在旧补列后调用 migrate_tasks，BEGIN IMMEDIATE 中 CREATE IF NOT EXISTS、索引、外键检查与 user_version=1。现有表保留。tasks 合并任务、公开步骤 JSON 和审批状态。主键 id，唯一 (chat,request) 与 turn，另存 fingerprint、state、revision、error、updated（秒）、digest。启动把 queued/running/paused/needs_input 改为 interrupted。聊天删除同步删除任务。诊断暂随聊天保留，没有七天定时清理。参数、授权、预算、tool 消息和澄清候选只在执行内存；问题、结果、引用和草案在原 turns。
 
 store.save 同事务绑定提案及 turn。store.approve 在原确认事务检查归属、状态、一天有效期和摘要，insert_checked 与 confirmed 同成败，confirmed 即索引回执。过期在读取与确认时拒绝。无独立审批或检查点表。降级须先处理未决提案，优先保留新版库停用自动工具。使用旧程序须隔离新库，恢复升级前一致快照并核对新增记录，不能直接把旧版指向带撤案记录的新库。
+
+
+## v2.1 阶段 2 候选（优先于历史记录）
+
+init → migrate_tasks 在既有事务内兼容 user_version 0/1 → 2，tasks 增加 checkpoint BLOB，可空。DPAPI 当前用户保护版本、归属、模式、待执行参数、剩余预算、来源版本和作业引用，原 request 是幂等键。公开步骤 JSON 保留依赖、尝试数与核验摘要。无原始模型报文、授权令牌或正文副本。聊天问题、结果和草案仍在 turns，confirmed 与 receipt 保存索引、时间、分钟和事件 ID。旧 v2.0 摘要兼容，新增摘要覆盖 settings。启动清理七天前终态及中断记录的步骤和恢复点，手动清理按会话，不清理幂等行和待确认项。删除会话删除任务及轮次。日记指纹用路径名、大小与纳秒修改时间，同尺寸且保留时间的外部替换可能漏检。旧程序拒绝 user_version 2，按前述一致快照回退，禁止直接降低版本号。

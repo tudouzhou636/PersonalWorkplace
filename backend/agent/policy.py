@@ -26,7 +26,7 @@ def authorize(name,args,scope):
     spec=REGISTRY[name]
     if not isinstance(args,dict) or set(args)-set(spec.model.model_fields) or 'done' in args:
         raise Stop('invalid')
-    if len(json.dumps(args,ensure_ascii=False))>6000:
+    if len(json.dumps(args,ensure_ascii=False,default=str))>6000:
         raise Stop('budget')
     if name=='search':
         kinds=[k for k in ALL if k in scope]

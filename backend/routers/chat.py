@@ -67,6 +67,7 @@ class Title(BaseModel):
 
 
 class Selection(BaseModel):
+    task:str|None=None
     indexes:list[int]=Field(min_length=1,max_length=60)
 
 
@@ -295,8 +296,47 @@ def confirm(cid:str,tid:int,selection:Selection):
         indexes=sorted(set(selection.indexes))
         if min(indexes)<0 or max(indexes)>=len(plan) or data.get('confirmed'):
             raise HTTPException(409,'该建议已确认或选择无效，请刷新会话')
+        if data.get('withdrawn') or (selection.task and selection.task!=data.get('task')):
+            raise HTTPException(409,'草案已失效')
+        c.execute('SAVEPOINT approval')
         store.approve(c,cid,tid,data)
-        insert_checked(c,[plan[i] for i in indexes])
-        data['confirmed']=indexes
-        c.execute('UPDATE turns SET payload=? WHERE id=?',(json.dumps(data,ensure_ascii=False),tid))
-        return indexes
+        try:
+            selected=[plan[i] for i in indexes]
+            if data.get('task') and data.get('settings'):
+                from ..agent.study import check_limits
+                check_limits(c,Study.model_validate(data['settings']),selected)
+            ids=insert_checked(c,selected)
+        except HTTPException as exc:
+            if exc.status_code!=409 or not data.get('task'):
+                raise
+            c.execute('ROLLBACK TO approval')
+            redraft(c,cid,tid,data)
+        else:
+            data.update(confirmed=indexes,receipt=dict(code='confirmed',at=stamp(now()),ids=ids,
+                        minutes=sum((plan[i]['end']-plan[i]['start'])//60 for i in indexes)))
+            c.execute('UPDATE turns SET payload=? WHERE id=?',(json.dumps(data,ensure_ascii=False),tid))
+            return indexes
+    raise HTTPException(409,'时段或作业已变化，旧草案已撤销，未写入。请核对最新结果。')
+
+
+def redraft(c,cid,tid,data):
+    old=store.get(c,cid,data['task'])
+    data['withdrawn']=True
+    c.execute('UPDATE turns SET payload=? WHERE id=?',(json.dumps(data),tid))
+    if not data.get('settings') or data.get('replanned') or not all(e.get('assignment') for e in data['plan']):
+        c.execute("UPDATE tasks SET state='cancelled',revision=revision+1,error='conflict' WHERE id=?",(old['id'],))
+        return
+    result=draft(Study.model_validate(data['settings']),{e['assignment'] for e in data['plan']})
+    t=stamp(now())
+    answer=result.pop('text')
+    result.update(task=old['id'],mode='study',local=True,replanned=True,
+                  partial=bool(result['excluded'] or result['expected']>sum((e['end']-e['start'])//60 for e in result['plan'])))
+    new=c.execute('INSERT INTO turns(chat,question,answer,payload,created) VALUES(?,?,?,?,?)',
+                  (cid,'重新规划',answer+'\n原草案已撤销，新时段需重新确认。',json.dumps(result),t)).lastrowid
+    steps=json.loads(old['steps'])
+    steps.append(dict(id=len(steps)+1,name='study',depends=[len(steps)],label='重新规划',ms=0,at=t,replans=1,
+                      code='draft' if result['plan'] else 'empty',state='succeeded' if result['plan'] else 'partial',
+                      summary='仅重新计算原草案涉及的作业，尚未写入'))
+    c.execute("""UPDATE tasks SET turn=?,digest=?,updated=?,state=?,steps=?,revision=revision+1,error='' WHERE id=?""",
+              (new,store.digest([cid,new,result['plan'],result['settings']]),t,'awaiting_confirmation' if result['plan'] else 'partial',
+               json.dumps(steps),old['id']))

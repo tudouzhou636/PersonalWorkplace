@@ -93,7 +93,7 @@ def init():
 def migrate_tasks(c):
     c.execute('BEGIN IMMEDIATE')
     version=c.execute('PRAGMA user_version').fetchone()[0]
-    if version>1:
+    if version>2:
         raise RuntimeError('数据库版本较新')
     c.execute('''CREATE TABLE IF NOT EXISTS tasks(
         id TEXT PRIMARY KEY, chat TEXT NOT NULL, request TEXT NOT NULL, fingerprint TEXT,
@@ -103,5 +103,13 @@ def migrate_tasks(c):
     c.execute('CREATE INDEX IF NOT EXISTS task_history ON tasks(chat,updated)')
     if c.execute('PRAGMA foreign_key_check').fetchone():
         raise RuntimeError('数据库关联校验失败')
-    c.execute('PRAGMA user_version=1')
+    if 'checkpoint' not in {r[1] for r in c.execute('PRAGMA table_info(tasks)')}:
+        c.execute('ALTER TABLE tasks ADD COLUMN checkpoint BLOB')
+    c.execute('PRAGMA user_version=2')
+    cleanup_tasks(c,stamp(now())-7*86400)
     c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")
+
+def cleanup_tasks(c,before,cid=None):
+    return c.execute("""UPDATE tasks SET checkpoint=NULL,steps='[]',revision=revision+1
+        WHERE updated<=? AND (? IS NULL OR chat=?) AND state IN ('failed','partial','interrupted','cancelled','succeeded')
+        AND (checkpoint IS NOT NULL OR steps!='[]')""",(before,cid,cid)).rowcount
