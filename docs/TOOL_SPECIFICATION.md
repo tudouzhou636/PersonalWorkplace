@@ -74,3 +74,7 @@ retrieve(query,scope,purpose,k) 返回 Hit(kind,key,rev,locator,excerpt,score)�
 /api/indexes 支持 GET 列表、POST multipart（allow、file 或 ticket、course、term、replace、width、overlap、model、version、embedding），/{id} GET 状态或 DELETE 撤权，POST /{id}/cancel、retry、pause、enable、rebuild。GET /{id}/{rev}/{seq} 复查权限与定位，失效 410。禁止本机路径。POST /query 严格 Query，只接受 q、course、term、source、first、last、k、embedding。日期按导入北京时间含两端。返回 mode、answer、refs，含 Hit 加 seq、name、course、reason 和复习要点 point。没有用户输入的工具权限透传。
     
 预分词为汉字相邻双字和英文数字词。授权筛选后逐块算覆盖率和单位向量点积。精确子串、覆盖率至少 0.6、余弦至少 0.72 任一召回。限定范围的复习综述可浏览集合，「本学期」要求显式标签。排序分为覆盖率加精确命中奖励 1、正余弦乘 0.85 和复习标志奖励 1。按来源每轮 1、2、8 块逐步放宽，完全相同摘录去重。默认 5、最多 8 条，合计 3000 字。无命中拒答，简单同标签不同值提示冲突，其他并列。引用返回前与点击时均重新读取，问答不持久化。
+
+## v2.4 /api/active
+
+沿用 Host 与 X-Workspace。GET 根路径返回当前规则、建议、周报和历史。POST /preview 仅接受严格的 Rule，支持固定中文句式或星期 0–6、整点 0–23、静默起止、每日 1–10 次以及四项布尔开关。返回模拟时间和十分钟令牌。POST /rule/enable?token=… 确认或替换，/rule/pause、/rule/delete 取消队列。POST /item/{key}/{accept|undo|mute|later|ignore} 只允许有效状态。POST /hours 按作业保存手工估计及实际分钟。POST /draft?weekly=false 返回风险、移动及新增差异。POST /confirm 接收 token 和零基 selected 数组，只接受不重复有效下标。冲突 409，非法结构 422。没有脚本、命令、地址、模型参数或第三方写入入口。

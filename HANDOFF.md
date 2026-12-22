@@ -1,5 +1,13 @@
 # Personal Workspace 开发交接
 
+## 阶段 5 · v2.4 候选
+
+源码与独立候选 v2.4，桌面 dist 仍匹配 v1.9，未切换实例或覆盖正式 ZIP。无 Git。改前白名单 101 项和 SHA-256 在 work/active24/manifest，新增 3 项见 CHANGELOG。基线 110 项，最终 125 项全部通过，退出 0。暂存构建及自检通过，独立交付 work/agent-releases/v2.4/20261222-152831，EXE SHA-256 为 DFB040DADF1061FB4BBB9AAB0290A7F423FAB3E1BE4F1F45CFB64CF58C5A9AE5。界面验收见 TEST_PLAN。
+
+入口 frontend/active.js（knowledge 前）、backend/agent/active.py、tests/test_active.py。主开关默认关，支持单套组合订阅和有限句式，周规则与变更检查一起启用。后台本地计算，不提供后台模型调用，不自动推断偏好。邮件仅匹配主题，学习资料限同课词项，实际投入靠手填。无法判断远端未同步变更，无服务端版本号时按串行成功快照处理，轮询间短暂状态可能漏记。真实依赖未测。可进入阶段 6 集成验证，尚未发布。
+
+回退先暂停规则，保留用户后续改动并正常退出候选。源码按开工清单核对还原，移出三个新增文件。隔离候选库与 WAL/SHM，恢复升级前一致快照，勿直接降库。原桌面无需操作。下文均为历史记录。
+
 ## 阶段 4
 
 源码 v2.3 候选，桌面 dist 哈希仍匹配 v1.9，未替换正式 ZIP 或切换实例。现场无 Git，工作区快照与哈希 work/kb23/manifest（97 项），新增四项见 CHANGELOG。Python 3.12.14，锁匹配。改前 102、改后 110 项全部通过，均退出 0。独立交付见 work/agent-releases/v2.3 新批次，EXE SHA-256 为 BA2FC4061ABE7AEAB91E82DF25A3E569697C5E58958DAEBBC70DAE92562397C1。暂存构建与自检退出 0，首行 OK。核验与局限见 TEST_PLAN。

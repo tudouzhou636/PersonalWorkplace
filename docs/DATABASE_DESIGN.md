@@ -71,3 +71,7 @@ init 在原 BEGIN IMMEDIATE 中增设 memory_policy 单行和 memories，按 sou
 ## v2.3 阶段 4 · 个人知识库
 
 init 在 migrate_tasks 的 BEGIN IMMEDIATE 内幂等增加 kb_sources 和 kb_chunks 及 kb_scope，沿用任务 user_version 2。来源 UUID 含名称、课程、学期、Canvas 归属摘要及作业标识、导入秒、SHA-256、rev、解析版本、授权、状态、提示、原件、块长与重叠、模型 ID/版本/维度。块主键 (source,seq)，含定位、原文、词项和归一化 float32 BLOB。只读当前授权、解析版本和就绪来源。启动把队列、解析、向量化中的项置中断，须手动重试。换件、重建、取消和停用同步删块递增版本，写回须版本相符且事务整体提交。重复替换同一就绪快照与配置不重算。停用留原件，删除整个来源时同时清块，无独立持久回答缓存或物理擦除保证。Canvas 账号摘要变化或本地作业消失在列表和使用时清除，不在线探测远端撤权。降级隔离新库及 WAL/SHM，恢复升级前一致备份。
+
+## v2.4 主动模块
+
+沿用 WAL、user_version 2 和 migrate_tasks 的 BEGIN IMMEDIATE，幂等创建 active_rule（单行 JSON，预览、开关、身份摘要、基线、通知和周期水位）、active_events（幂等键、来源、账号、稳定对象、类别、前后版本、秒、状态、唤醒及发送标记，按对象和队列建索引）、active_hours（身份与作业联合主键，估计和累计实际分钟）、active_plan（单次令牌、时间、摘要、周筛选）。事件不存邮件正文、主题或知识库摘录。运行检查保留至多 35 天历史，清理已处理记录至 1000 条。计划审批重新读取权限、DDL、日程、估计和证据并比对摘要，失败整体回滚。撤回版本先隔离新库及 WAL/SHM，使用升级前一致快照。

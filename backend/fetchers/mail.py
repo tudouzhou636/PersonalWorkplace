@@ -267,6 +267,9 @@ def refresh(a,older=False):
                 [dict(r,account=key,validity=validity) for r in fresh])
             c.execute("UPDATE mail_accounts SET synced=?,error='',more=? WHERE id=?",
                       (stamp(now()),len(missing)-len(wanted),key))
+        if not older:
+            from ..agent.active import synced
+            synced('mail',key)
     except Exception as e:
         with db() as c:
             c.execute('UPDATE mail_accounts SET error=? WHERE id=?',(failure(e),key))

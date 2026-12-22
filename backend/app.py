@@ -11,6 +11,7 @@ from .routers import materials, office, chat, mail, briefing, tasks, memories, i
 import mimetypes
 mimetypes.add_type('text/javascript','.mjs')
 from . import scheduler
+from .agent import active
 
 settings.on_alias_change.append(tennis.reindex)
 
@@ -43,7 +44,7 @@ def index():
     return HTMLResponse((cm.ASSETS/'index.html').read_text('utf8').replace('SESSION_KEY',secret))
 
 
-for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat, mail, briefing, tasks, memories, indexes):
+for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat, mail, briefing, tasks, memories, indexes, active):
     app.include_router(mod.router, prefix='/api')
 app.mount('/ui', StaticFiles(directory=cm.ASSETS), name='ui')
 

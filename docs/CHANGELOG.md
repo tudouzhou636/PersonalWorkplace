@@ -29,3 +29,7 @@ v2.1 验证纠错 → v2.2 长期记忆 → v2.3 RAG → v2.4 主动服务 → v
 ## v2.3 阶段 4 · 个人知识库
 
 新增 backend/agent/indexing.py、backend/routers/indexes.py、frontend/knowledge.js 和 tests/test_retrieval.py。扩展 app、database、materials、main 自检和前端导航、样式、聊天入口及脚本顺序。支持合成回归验证的本地词法和可选回环向量、显式更新与版本引用。未替换已安装程序。
+
+## v2.4 阶段 5 · 主动建议
+
+新增 backend/agent/active.py、frontend/active.js、tests/test_active.py。修改 backend 下 app、database、scheduler、agent/study、fetchers/mail、fetchers/canvas，main.py、frontend 下 index.html、app.js、style.css 以及相关文档。新增本地规则、差异建议、静默合并、周报、工时与勾选重排。旧首页、简报与提醒逻辑保留。无新增依赖。

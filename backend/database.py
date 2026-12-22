@@ -125,6 +125,8 @@ def migrate_tasks(c):
         PRIMARY KEY(source,seq))''')
     c.execute("CREATE INDEX IF NOT EXISTS kb_scope ON kb_sources(allowed,state,course,term,updated)")
     c.execute("UPDATE kb_sources SET state='中断',note='请重试' WHERE state IN ('等待','解析','向量化')")
+    from .agent.active import migrate
+    migrate(c)
     c.execute('PRAGMA user_version=2')
     cleanup_tasks(c,stamp(now())-7*86400)
     c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")

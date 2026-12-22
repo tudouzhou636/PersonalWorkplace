@@ -29,7 +29,7 @@
 
 ## 5 · v2.4 主动服务
 
-- 依赖 1–4 的预算、验证、授权及检索接口，关闭任一提供器仍可运行基础规则。新增 agent/rules.py、routers/rules.py、tests/test_rules.py，扩展 backend/scheduler.py、database.py、frontend/settings.js、home.js。/api/rules 支持 GET、POST、PUT /{id}、DELETE /{id}，POST /api/rules/preview 仅模拟。
+- 依赖 1–4 的预算、验证、授权及检索接口，关闭任一提供器仍可运行基础规则。实际入口 agent/active.py、frontend/active.js、tests/test_active.py，API 见 TOOL_SPECIFICATION。
 - 显式订阅、时窗、冷却、静默、事件去重、失败可见、停用清待发。只在本机提醒，用户点开再建任务，不复用 share 或 ai_briefing，不触发同步、模型或业务写入。M51–M52 通过；回滚停新 job，保留 notices 和 MorningBrief。
 
 ## 6 · v2.5 集成发布
@@ -45,3 +45,7 @@
 ## v2.3 阶段 4 · 个人知识库
 
 已交付手动快照与摘录问答候选。入口为独立知识库页及助手弹窗，默认不向任何模型发送。M41–M43 见测试记录。后续仅在新阶段授权后从 M51 开始。
+
+## 阶段 5 落地说明
+
+以实际交付的 /api/active 与独立建议页为准。组合规则支持重编预览与替换，后台不联网。M51–M52 结果和局限见 TEST_PLAN。后续入口为阶段 6 集成验证，本轮未执行。

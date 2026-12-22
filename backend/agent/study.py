@@ -32,18 +32,18 @@ def fmt(t):
     return datetime.fromtimestamp(t,TZ).strftime('%Y-%m-%d %H:%M')
 
 
-def draft(s:Study, allowed=None):
-    current=now()
+def draft(s:Study, allowed=None, *, current=None, snapshot=None, estimates=None):
+    current=current or now()
     start=max(current.date(),s.first_day or current.date())
     until=start+timedelta(days=s.days)
     ts=stamp(current)
-    tasks=rows("""SELECT * FROM ddl WHERE source=? AND submitted=0 AND local=''
+    tasks=snapshot[0] if snapshot else rows("""SELECT * FROM ddl WHERE source=? AND submitted=0 AND local=''
                 ORDER BY due IS NULL,due,title""",(config().canvas_url,))
     tasks=[t for t in tasks if (allowed is None or t['id'] in allowed) and s.keyword.casefold() in (t['course']+' '+t['title']).casefold()]
     items=[t for t in tasks if t['due'] and t['due']>ts]
     past=sum(bool(t['due'] and t['due']<=ts) for t in tasks)
     missing=sum(t['due'] is None for t in tasks)
-    busy=rows("""SELECT s.start,s.end,b.assignment FROM schedule s LEFT JOIN study_blocks b ON s.id=b.event_id
+    busy=snapshot[1] if snapshot else rows("""SELECT s.start,s.end,b.assignment FROM schedule s LEFT JOIN study_blocks b ON s.id=b.event_id
                  WHERE s.end>? AND s.start<? ORDER BY s.start""",(midnight(start),midnight(until)))
     slots=[]
     for i in range(s.days):
@@ -68,6 +68,8 @@ def draft(s:Study, allowed=None):
     expected=0
     for t in items:
         estimate=next((v for k,v in s.workload.items() if k and k.casefold() in t['title'].casefold()),s.minutes)
+        if estimates:
+            estimate=estimates[t['id']]
         assigned=sum((e['end']-e['start'])//60 for e in busy if e['assignment']==t['id'] and e['end']>ts)
         left=max(0,estimate-assigned)
         expected+=left
@@ -105,7 +107,7 @@ def draft(s:Study, allowed=None):
                 refs=[dict(kind='ddl',key=t['id'],title=t['title'],detail=t['course']+' · 截止 '+fmt(t['due'])) for t in items[:12]])
 
 
-def insert_checked(c,items):
+def insert_checked(c,items,*,allow_moves=False):
     cfg=config()
     t=stamp(now())
     ids=[]
@@ -120,6 +122,14 @@ def insert_checked(c,items):
         gap=600 if e.get('assignment') else 0
         if c.execute('SELECT 1 FROM schedule WHERE start<? AND end>?',(e['end']+gap,e['start']-gap)).fetchone():
             raise HTTPException(409,'该时段已有日程或间隔不足。没有写入，请重新规划或取消勾选冲突项。')
+        if allow_moves and 'move' in e:
+            row=c.execute('SELECT * FROM schedule WHERE id=? AND start=0 AND end=0 AND done=0',(e['move'],)).fetchone()
+            if not row:
+                raise HTTPException(409,'日程已变化')
+            e.update(category=row['category'],location=row['location'],reminder=row['reminder'])
+            c.execute('UPDATE schedule SET start=?,end=? WHERE id=?',(e['start'],e['end'],e['move']))
+            ids.append(e['move'])
+            continue
         event_id=c.execute('INSERT INTO schedule(title,start,end,category,reminder,location) VALUES(?,?,?,?,?,?)',
                            (e['title'],e['start'],e['end'],e['category'],e['reminder'],e.get('location',''))).lastrowid
         if e.get('assignment'):

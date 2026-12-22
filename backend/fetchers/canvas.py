@@ -48,7 +48,7 @@ def _sync():
                     link = ''
                 entries.append((f"{base}/{cid}/{a['id']}", course['name'], a['name'],
                                 stamp(a['due_at']) if a.get('due_at') else None, link, done, base))
-    if config().canvas_url != base:
+    if (config().canvas_url, config().canvas_token) != (base, cfg.canvas_token):
         return '地址已变更，请重新同步'
     with db() as c:
         c.execute('CREATE TEMP TABLE seen(id TEXT PRIMARY KEY)')
@@ -57,4 +57,6 @@ def _sync():
           ON CONFLICT(id) DO UPDATE SET title=excluded.title, due=excluded.due,
           course=excluded.course,url=excluded.url,submitted=excluded.submitted""", entries)
         c.execute('DELETE FROM ddl WHERE source=? AND id NOT IN (SELECT id FROM seen)',(base,))
+    from ..agent.active import synced
+    synced('Canvas',cfg)
     return f'{len(entries)} 项作业'

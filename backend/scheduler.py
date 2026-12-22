@@ -110,7 +110,8 @@ def reminders():
 
 def start(paused=False):
     scheduler = BackgroundScheduler(timezone=TZ)
-    for job,seconds in [(auto,60),(reminders,20),(mail.sync,600)]:
+    from .agent.active import tick
+    for job,seconds in [(tick,60),(auto,60),(reminders,20),(mail.sync,600)]:
         scheduler.add_job(job,'interval',seconds=seconds,next_run_time=now(),coalesce=True,max_instances=1)
     scheduler.start(paused=paused)
     return scheduler

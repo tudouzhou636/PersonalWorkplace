@@ -41,3 +41,10 @@ aside{overflow-y:auto}
 .kb .line,.kb details{margin:12px 0}.kb .line>input,.kb select{flex:1 1 140px;max-width:100%}
 .kb summary{cursor:pointer}.kb p,.kb pre,.kb button,.kb article{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
 .kb dialog::backdrop,.kbDialog::backdrop{background:#17314a55}
+
+.activeCenter section{background:white;border:1px solid var(--border);border-radius:16px;padding:20px;margin-bottom:16px;overflow-wrap:anywhere}
+.activeCenter .acRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.activeCenter input[type=number]{width:84px}
+.activeCenter .acSoft{background:var(--soft);border-radius:12px;padding:12px;margin:10px 0}
+.activeCenter summary{cursor:pointer;font-weight:600;padding:6px 0}
+.activeCenter p{margin:6px 0}
