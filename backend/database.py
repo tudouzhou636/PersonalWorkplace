@@ -44,6 +44,7 @@ def init():
     with db() as c:
         c.executescript("""
         PRAGMA journal_mode=WAL;
+        BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS ddl(
           id TEXT PRIMARY KEY, course TEXT, title TEXT, due INTEGER, url TEXT,
           submitted INTEGER, local TEXT DEFAULT '', source TEXT);
@@ -91,7 +92,6 @@ def init():
 
 
 def migrate_tasks(c):
-    c.execute('BEGIN IMMEDIATE')
     version=c.execute('PRAGMA user_version').fetchone()[0]
     if version>2:
         raise RuntimeError('数据库版本较新')

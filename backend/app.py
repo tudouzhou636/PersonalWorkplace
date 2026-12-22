@@ -22,7 +22,10 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 @app.middleware("http")
 async def local_only(req: Request, call_next):
     host = req.headers.get('host','')
-    if host.split(':')[0] not in ('127.0.0.1','localhost','testserver') or (
+    name, sep, port = host.partition(':')
+    if len(req.headers.getlist('host')) != 1 or (sep and not (
+        port.isascii() and port.isdigit() and len(port) <= 5 and 0 < int(port) <= 65535
+    )) or name not in ('127.0.0.1','localhost','testserver') or (
         req.url.path.startswith('/api') and req.headers.get('x-workspace') != secret
     ):
         return JSONResponse({'detail':'拒绝访问'},403)

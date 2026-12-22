@@ -75,3 +75,8 @@ init 在 migrate_tasks 的 BEGIN IMMEDIATE 内幂等增加 kb_sources 和 kb_chu
 ## v2.4 主动模块
 
 沿用 WAL、user_version 2 和 migrate_tasks 的 BEGIN IMMEDIATE，幂等创建 active_rule（单行 JSON，预览、开关、身份摘要、基线、通知和周期水位）、active_events（幂等键、来源、账号、稳定对象、类别、前后版本、秒、状态、唤醒及发送标记，按对象和队列建索引）、active_hours（身份与作业联合主键，估计和累计实际分钟）、active_plan（单次令牌、时间、摘要、周筛选）。事件不存邮件正文、主题或知识库摘录。运行检查保留至多 35 天历史，清理已处理记录至 1000 条。计划审批重新读取权限、DDL、日程、估计和证据并比对摘要，失败整体回滚。撤回版本先隔离新库及 WAL/SHM，使用升级前一致快照。
+
+
+## v2.5 集成审查
+
+BEGIN IMMEDIATE 移至 init 中 WAL 设置之后，旧表、增列、任务迁移和后续模块同事务提交。user_version 仍为 2，勿单调 migrate_tasks。 详见[验收报告](FINAL_ACCEPTANCE.md)。

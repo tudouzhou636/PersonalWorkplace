@@ -1,5 +1,9 @@
 # Personal Workspace 开发交接
 
+## 阶段 6 · v2.5 隔离候选，未正式发布
+
+以 [最终验收](docs/FINAL_ACCEPTANCE.md) 为准。改前 125 项，改后 132 项，均退出 0。独立交付在 outputs/agent-releases/v2.5 的新批次。桌面文件哈希仍匹配 v1.9，未切换运行实例。快照 work/final25/manifest 共 104 项。回退时保留后续修改，核对清单，移出 tests/test_integration.py、docs/FINAL_ACCEPTANCE.md、docs/UPGRADE.md，恢复原文件及配套一致旧库。下一步补原生桌面、通知中断与旧写接口确认。下文是历史记录。
+
 ## 阶段 5 · v2.4 候选
 
 源码与独立候选 v2.4，桌面 dist 仍匹配 v1.9，未切换实例或覆盖正式 ZIP。无 Git。改前白名单 101 项和 SHA-256 在 work/active24/manifest，新增 3 项见 CHANGELOG。基线 110 项，最终 125 项全部通过，退出 0。暂存构建及自检通过，独立交付 work/agent-releases/v2.4/20261222-152831，EXE SHA-256 为 DFB040DADF1061FB4BBB9AAB0290A7F423FAB3E1BE4F1F45CFB64CF58C5A9AE5。界面验收见 TEST_PLAN。
@@ -28,7 +32,7 @@
 
 ## 接手先定位
 
-工作区位于 `<workspace>`。下表以工作区为起点。下文的代码路径以本文件所在的项目根目录为起点。
+工作区位于 `<WORKSPACE>`。下表以工作区为起点。下文的代码路径以本文件所在的项目根目录为起点。
 
 | 路径 | 用途 |
 | --- | --- |

@@ -5,10 +5,15 @@ import socket
 import sys
 import threading
 import time
-import traceback
 from pathlib import Path
 
 TITLE = 'Personal Workspace'
+
+
+class StatusFormatter(logging.Formatter):
+    def format(self, record):
+        kind = record.exc_info[0].__name__ if record.exc_info and record.exc_info[0] else 'status'
+        return f'{self.formatTime(record)} {record.levelname} {record.module}:{record.lineno} {kind}'
 
 
 def run():
@@ -38,6 +43,8 @@ def run():
     (cm.DATA/'temp').mkdir(exist_ok=True)
     tempfile.tempdir = str(cm.DATA/'temp')
     logging.basicConfig(filename=cm.DATA/'workspace.log',encoding='utf8',level=logging.WARNING)
+    # Third-party exceptions may contain URLs, payloads or local paths.
+    logging.getLogger().handlers[0].setFormatter(StatusFormatter())
     if test:
         import httpx
         import ssl
@@ -135,8 +142,16 @@ def run():
                 if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台') && !document.querySelector('.timeline .tennis,.timeline .f1') && !!app.component('SubmissionDialog')"):
                     if not window.evaluate_js("!!app.component('ActiveCenter') && !!app.component('Knowledge') && !!app.component('MemoryCenter') && !!app.component('MorningBrief') && !!window.checkMorning && !!app.component('Mail') && !!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !document.querySelector('.heroAsk') && document.querySelector('aside button:nth-of-type(2)').textContent.includes('AI 助手')"):
                         break
+                    if not window.evaluate_js("document.querySelector('footer span').textContent==='v2.5'"):
+                        break
                     window.destroy()
                     if window.events.closed.is_set() or len(jobs.get_jobs())!=4:
+                        break
+                    show()
+                    window.resize(920,660)
+                    window.run_js("document.querySelector('aside button:nth-of-type(2)').click()")
+                    time.sleep(.5)
+                    if not window.evaluate_js("document.body.innerText.includes('学习计划')"):
                         break
                     passed.set()
                     break
@@ -162,7 +177,7 @@ def run():
     if test:
         if not passed.is_set():
             raise RuntimeError('WebView2 / tray self-test failed')
-        (cm.DATA/'self-test.txt').write_text(f'OK HTTPS + WebView2 + tray close + FastAPI + APScheduler + multipart + submission dialog + assignment details + document editor + DOCX + chat + PDF + study planner\n{cm.DATA}',encoding='utf8')
+        (cm.DATA/'self-test.txt').write_text(f'OK v2.5 restore + chat navigation + HTTPS + WebView2 + tray close + FastAPI + APScheduler + multipart + submission dialog + assignment details + document editor + DOCX + chat + PDF + study planner\n{cm.DATA}',encoding='utf8')
 
 
 if __name__ == '__main__':
@@ -171,7 +186,7 @@ if __name__ == '__main__':
         run()
     except Exception:
         root = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
-        error = traceback.format_exc()
+        error = type(sys.exception()).__name__
         try:
             (root/'data').mkdir(exist_ok=True)
             (root/'data'/'startup-error.log').write_text(error,encoding='utf8')

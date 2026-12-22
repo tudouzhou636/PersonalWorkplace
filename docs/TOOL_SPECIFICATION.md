@@ -78,3 +78,8 @@ retrieve(query,scope,purpose,k) 返回 Hit(kind,key,rev,locator,excerpt,score)�
 ## v2.4 /api/active
 
 沿用 Host 与 X-Workspace。GET 根路径返回当前规则、建议、周报和历史。POST /preview 仅接受严格的 Rule，支持固定中文句式或星期 0–6、整点 0–23、静默起止、每日 1–10 次以及四项布尔开关。返回模拟时间和十分钟令牌。POST /rule/enable?token=… 确认或替换，/rule/pause、/rule/delete 取消队列。POST /item/{key}/{accept|undo|mute|later|ignore} 只允许有效状态。POST /hours 按作业保存手工估计及实际分钟。POST /draft?weekly=false 返回风险、移动及新增差异。POST /confirm 接收 token 和零基 selected 数组，只接受不重复有效下标。冲突 409，非法结构 422。没有脚本、命令、地址、模型参数或第三方写入入口。
+
+
+## v2.5 集成审查
+
+旧 POST /api/agent 只有添加、新增、创建、新建前缀可请求 create_event，其余查询收到创建调用返回 422。旧命令仍直写，不应用于资料处理。 详见[验收报告](FINAL_ACCEPTANCE.md)。

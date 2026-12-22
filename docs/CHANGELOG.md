@@ -33,3 +33,8 @@ v2.1 验证纠错 → v2.2 长期记忆 → v2.3 RAG → v2.4 主动服务 → v
 ## v2.4 阶段 5 · 主动建议
 
 新增 backend/agent/active.py、frontend/active.js、tests/test_active.py。修改 backend 下 app、database、scheduler、agent/study、fetchers/mail、fetchers/canvas，main.py、frontend 下 index.html、app.js、style.css 以及相关文档。新增本地规则、差异建议、静默合并、周报、工时与勾选重排。旧首页、简报与提醒逻辑保留。无新增依赖。
+
+
+## v2.5 集成审查
+
+新增 tests/test_integration.py、docs/FINAL_ACCEPTANCE.md 和 docs/UPGRADE.md。修正 Host、旧查询误写、日志全文、迁移半完成和脚本顺序记录。加强自检。无依赖变化。 详见[验收报告](FINAL_ACCEPTANCE.md)。
