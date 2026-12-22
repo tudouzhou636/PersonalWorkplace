@@ -11,6 +11,7 @@ from pydantic import BaseModel,Field,ValidationError
 from ..agent.tools import schemas, execute
 from ..agent import store
 from ..agent.library import search,read_assignment,Reading,Search
+from ..agent import memory
 from ..agent.study import Study,draft,insert_checked,fmt
 from ..config_manager import config
 from .. import config_manager as cm
@@ -60,6 +61,7 @@ class Message(BaseModel):
     mode:Literal['auto','search','read','study','explain','mail_daily','mail_search']='auto'
     share:bool=False
     options:dict={}
+    temporary:bool=False
 
 
 class Title(BaseModel):
@@ -103,6 +105,8 @@ def history(recent,share):
     used=0
     result=[]
     for r in reversed(recent[-HISTORY:]):
+        if r.get("private_turn"):
+            continue
         if not share and (r.get('brief') or r.get('local')):
             continue
         content=r['answer']
@@ -192,6 +196,13 @@ event：仅明确要求创建单项日程时使用，默认时长一小时，仅
         if old.get('assignment'):
             result['assignment']=old['assignment']
     else:
+        if mode=='study':
+            args,meta=memory.personalize(cmd,args,cmd.mode=='auto')
+            if meta:
+                try:
+                    return dict(execute(mode,args,previous),**meta,local=True)
+                except ValueError:
+                    return dict(text='学习偏好与本次要求冲突，请调整起止时间。',local=True,**meta)
         result=execute(mode,args,previous)
         if mode in ('study','event'):
             return {**result,'local':True}
@@ -222,6 +233,8 @@ def create():
 @router.get('/{cid}')
 def show(cid:str):
     ensure(cid)
+    with db() as c:
+        memory.sweep(c)
     data=rows('SELECT * FROM turns WHERE chat=? ORDER BY id',(cid,))
     expired={r['turn'] for r in rows(
         "SELECT turn FROM tasks WHERE chat=? AND (state='cancelled' OR (state='awaiting_confirmation' AND updated<=?))",
@@ -251,6 +264,8 @@ def delete(cid:str):
     with guard,db() as c:
         if cid in active:
             raise HTTPException(409,'请等待当前回复完成')
+        memory.forget(c,[r[0] for r in c.execute('SELECT id FROM memories WHERE source=?',('chat/'+cid,))])
+        memory.forget(c,[r[0] for r in c.execute("SELECT id FROM memories WHERE source IN (SELECT 'task/'||id FROM tasks WHERE chat=?)",(cid,))])
         c.execute('DELETE FROM tasks WHERE chat=?',(cid,))
         c.execute('DELETE FROM turns WHERE chat=?',(cid,))
         c.execute('DELETE FROM chats WHERE id=?',(cid,))
@@ -267,12 +282,22 @@ def send(cid:str,cmd:Message):
     try:
         recent=[unpack(r) for r in reversed(rows('SELECT * FROM turns WHERE chat=? ORDER BY id DESC LIMIT 8',(cid,)))]
         try:
-            answer=route(cmd,recent,cid)
+            recent=[r for r in recent if not r.get('private_turn')]
+            if cmd.mode=='auto' and memory.command(cmd.text.strip()):
+                with db() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    answer=dict(text=memory.interpret(c,cmd.text.strip(),cmd.temporary,cid),private_turn=True,local=True)
+                    cmd.text='管理学习偏好'
+            else:
+                answer=route(cmd,recent,cid)
         except (ValidationError,ValueError,KeyError,TypeError,IndexError,OverflowError):
             raise HTTPException(422,'日期、时间或工具参数不正确。请换个说法，或使用下方工具。') from None
         text=answer.pop('text')
         answer['mode']=cmd.mode
         with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if answer.get('memory') and not memory.valid(c,answer['memory']):
+                raise HTTPException(409,'偏好已失效，请重新规划')
             t=stamp(now())
             tid=c.execute('INSERT INTO turns(chat,question,answer,payload,created) VALUES(?,?,?,?,?)',
                           (cid,cmd.text,text,json.dumps(answer,ensure_ascii=False),t)).lastrowid
@@ -292,6 +317,8 @@ def confirm(cid:str,tid:int,selection:Selection):
         if not r:
             raise HTTPException(404,'计划不存在')
         data=json.loads(r['payload'])
+        if data.get('memory') and not memory.valid(c,data['memory']):
+            raise HTTPException(409,'偏好已失效，请重新规划')
         plan=data.get('plan',[])
         indexes=sorted(set(selection.indexes))
         if min(indexes)<0 or max(indexes)>=len(plan) or data.get('confirmed'):
@@ -331,6 +358,8 @@ def redraft(c,cid,tid,data):
     answer=result.pop('text')
     result.update(task=old['id'],mode='study',local=True,replanned=True,
                   partial=bool(result['excluded'] or result['expected']>sum((e['end']-e['start'])//60 for e in result['plan'])))
+    if data.get('memory'):
+        result.update(memory=data['memory'],private_turn=True,reasons=data['reasons'],edit_base=data.get('edit_base',{}))
     new=c.execute('INSERT INTO turns(chat,question,answer,payload,created) VALUES(?,?,?,?,?)',
                   (cid,'重新规划',answer+'\n原草案已撤销，新时段需重新确认。',json.dumps(result),t)).lastrowid
     steps=json.loads(old['steps'])

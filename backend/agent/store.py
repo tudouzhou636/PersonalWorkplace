@@ -38,6 +38,11 @@ def save(job,state,error='',result=None,*,internal=False):
             raise HTTPException(409,'任务已结束')
         tid=key=None
         if result:
+            if result.get('memory'):
+                from .memory import valid
+                if not valid(c,result['memory']):
+                    result=dict(text='偏好已失效，请重新规划。',private_turn=True)
+                    state,error='cancelled','stale'
             cmd=job.cmd
             payload=dict(result,task=job.id,mode=cmd.mode)
             answer=payload.pop('text')

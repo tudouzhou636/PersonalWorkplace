@@ -137,6 +137,8 @@ def verify(job,step,result,clock):
 
 
 def checkpoint(job):
+    if job.data.get("private_turn") or job.cmd.temporary:
+        return None
     pending=[]
     for s in job.steps:
         if s['state'] in ('succeeded','partial') or s['name']=='model':

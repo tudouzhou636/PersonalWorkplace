@@ -1,6 +1,10 @@
 # Personal Workspace 开发交接
 
-**源码 v2.1 候选，桌面基线 v1.9。** 先看 [进度与矩阵](docs/DEVELOPMENT_PROGRESS.md)。本次只在 work/agent-releases/v2.1 的独立批次交付，未切换实例、正式 ZIP 或 dist。下文 v1.9 数量和哈希为历史基线。新聊天主入口在 routers/tasks.py，旧 send 兼容，confirm 共同复核。回退先停止新建，撤销未决提案，勿拿旧程序直接处理新库的待确认记录。
+**源码 v2.2 候选，桌面历史基线 v1.9。** 本轮未替换 dist、正式 ZIP 或托盘实例。测试从 87 增至 102。独立批次在 work/agent-releases/v2.2，开工清单 work/memory22/manifest。请先看 docs/DEVELOPMENT_PROGRESS.md 阶段 3。以下 v2.1 及 v1.9 均为历史记录。
+
+记忆入口 frontend/memory.js、routers/memories.py、agent/memory.py 与 retrieval.py。默认无权限，无导入。删除、撤权、时效和恢复约定见 docs/DATABASE_DESIGN.md 与 TOOL_SPECIFICATION.md。回退先关闭三个开关、撤案，保留更改，恢复白名单旧源码和升级前一致库，勿让旧版处理新轮次。
+
+**历史源码 v2.1 候选，桌面基线 v1.9。** 先看 [进度与矩阵](docs/DEVELOPMENT_PROGRESS.md)。本次只在 work/agent-releases/v2.1 的独立批次交付，未切换实例、正式 ZIP 或 dist。下文 v1.9 数量和哈希为历史基线。新聊天主入口在 routers/tasks.py，旧 send 兼容，confirm 共同复核。回退先停止新建，撤销未决提案，勿拿旧程序直接处理新库的待确认记录。
 
 **交接基线为 v1.9，历史核对日期为 2026-12-21。** 最近完成了邮件批量标为已读，已打包并在本机重启验证。当前没有遗留的用户功能请求。新对话先看本文件，再按需求查 [README.md](README.md) 和对应源码。README 面向使用者，本文记录开发入口、改动边界和验证方法。
 
@@ -8,7 +12,7 @@
 
 ## 接手先定位
 
-工作区位于 `<WORKSPACE>`。下表以工作区为起点。下文的代码路径以本文件所在的项目根目录为起点。
+工作区位于 `<workspace>`。下表以工作区为起点。下文的代码路径以本文件所在的项目根目录为起点。
 
 | 路径 | 用途 |
 | --- | --- |

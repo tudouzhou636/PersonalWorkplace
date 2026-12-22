@@ -9,7 +9,7 @@
 <div class="brand"><b><ico n="Layers" ></ico></b>Personal<br>Workspace</div>
 <small>工作空间</small>
 <button v-for="(tab,key) in tabs" :class="{active:page===key}" @click="go(key)"><ico :n="tab[0]"></ico>{{tab[1]}}</button>
-<footer><i></i> 本地工作台 <span>v2.1</span></footer>
+<footer><i></i> 本地工作台 <span>v2.2</span></footer>
 </aside>
 <main>
 <header class="line"><h1>{{tabs[page][1]}}</h1><div class="grow"></div><ico n="CalendarDays"></ico>{{dateText}}</header>
@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="/ui/sports.css">
 <script src="/ui/home.js"></script><link rel="stylesheet" href="/ui/home.css">
 <link rel="stylesheet" href="/ui/documents.css">
+<script src="/ui/memory.js"></script>
 <script src="/ui/chat.js"></script><link rel="stylesheet" href="/ui/chat.css">
 <script src="/ui/mail.js"></script><link rel="stylesheet" href="/ui/mail.css">
 <script src="/ui/start.js"></script></body></html>

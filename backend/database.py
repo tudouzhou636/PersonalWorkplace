@@ -105,6 +105,16 @@ def migrate_tasks(c):
         raise RuntimeError('数据库关联校验失败')
     if 'checkpoint' not in {r[1] for r in c.execute('PRAGMA table_info(tasks)')}:
         c.execute('ALTER TABLE tasks ADD COLUMN checkpoint BLOB')
+    # Additive module, independent of the task schema version.
+    c.execute('''CREATE TABLE IF NOT EXISTS memory_policy(
+        id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, extract INTEGER, sharing INTEGER)''')
+    c.execute('INSERT OR IGNORE INTO memory_policy VALUES(1,0,0,0)')
+    c.execute('''CREATE TABLE IF NOT EXISTS memories(
+        id TEXT PRIMARY KEY, kind TEXT, scope TEXT, key TEXT, value TEXT,
+        source TEXT, explicit INTEGER, state TEXT, basis TEXT, priority INTEGER,
+        created INTEGER, updated INTEGER, expires INTEGER, used INTEGER, rev INTEGER,
+        UNIQUE(kind,scope,key,state))''')
+    c.execute('CREATE INDEX IF NOT EXISTS memory_source ON memories(source,rev)')
     c.execute('PRAGMA user_version=2')
     cleanup_tasks(c,stamp(now())-7*86400)
     c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")

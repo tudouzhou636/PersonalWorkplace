@@ -60,3 +60,10 @@ store.save 同事务绑定提案及 turn。store.approve 在原确认事务检�
 ## v2.1 阶段 2 候选（优先于历史记录）
 
 init → migrate_tasks 在既有事务内兼容 user_version 0/1 → 2，tasks 增加 checkpoint BLOB，可空。DPAPI 当前用户保护版本、归属、模式、待执行参数、剩余预算、来源版本和作业引用，原 request 是幂等键。公开步骤 JSON 保留依赖、尝试数与核验摘要。无原始模型报文、授权令牌或正文副本。聊天问题、结果和草案仍在 turns，confirmed 与 receipt 保存索引、时间、分钟和事件 ID。旧 v2.0 摘要兼容，新增摘要覆盖 settings。启动清理七天前终态及中断记录的步骤和恢复点，手动清理按会话，不清理幂等行和待确认项。删除会话删除任务及轮次。日记指纹用路径名、大小与纳秒修改时间，同尺寸且保留时间的外部替换可能漏检。旧程序拒绝 user_version 2，按前述一致快照回退，禁止直接降低版本号。
+
+
+## v2.2 阶段 3 候选
+
+init 在原 BEGIN IMMEDIATE 中增设 memory_policy 单行和 memories，按 source、rev 建索引。无破坏性升级，任务 user_version 仍为 2。默认三个开关全关。UUID、kind、scope、key、JSON value、source、explicit、state、basis、priority、created/updated/expires/used（秒）、rev。按种类、课程、键、状态唯一。重复续期，值或来源变更递增版本并撤案。候选与已确认可共存，确认替换同项。过期读取时过滤，管理或打开对话时标记。勾选完成仅作自报，actual_minutes 为 null。
+
+无独立缓存、向量或历史重建。删除同项含候选，按轮次 memory 引用清派生回答和参数、撤销待确认任务并禁用恢复。已确认日程、原问题和回执独立保留。管理命令以通用标题入聊天。删聊天按来源删偏好与流程，取消完成后证据失效。无物理擦除保证。回滚用升级前 SQLite backup 一致副本，隔离新库及 WAL/SHM，勿原地降低版本。

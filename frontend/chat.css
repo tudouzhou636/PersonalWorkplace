@@ -165,3 +165,10 @@ main:has(.chatShell){padding-bottom:18px}
 .taskCard summary,.taskOptions summary{cursor:pointer;font-weight:600}
 .taskOptions{max-height:24vh;overflow:auto;margin-bottom:6px}
 .taskCard button{white-space:normal;text-align:left}
+
+.memoryBox{width:min(600px,94vw);max-height:86vh;overflow:auto;border:none;border-radius:16px;padding:20px;color:inherit;overflow-wrap:anywhere}
+.memoryBox::backdrop{background:#14223c66}
+.memoryBox article{border-top:1px solid #d7dee8;padding:12px 0}
+.memoryBox p{font-size:13px;line-height:1.6;margin:10px 0}
+.memoryBox input:not([type=checkbox]),.memoryBox select{max-width:100%;width:170px}
+.memoryBox input[type=number]{width:74px}

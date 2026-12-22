@@ -20,3 +20,8 @@ v2.1 验证纠错 → v2.2 长期记忆 → v2.3 RAG → v2.4 主动服务 → v
 ## v2.1 阶段 2 候选（优先于历史记录）
 
 新增 backend/agent/feedback.py、tests/test_feedback.py、eval_agent.py。更新 database、agent 下 runner/policy/store/study/library、routers 下 tasks/chat/materials、frontend 下 index.html/chat.js/chat.css 及交接和设计文档。提供执行校验、只读退避、参数修正、冲突换案、回执、任务历史及手动恢复。无新依赖，无长期记忆、索引或主动服务。
+
+
+## v2.2 阶段 3 候选
+
+新增 backend/agent/memory.py、retrieval.py、backend/routers/memories.py、frontend/memory.js、tests/test_memory.py。修改 backend/app.py、database.py、agent 下 runner/store/feedback、routers 下 chat/tasks、frontend 下 chat.js、chat.css 与 index.html，main.py 自检增加组件检查。更新 README、HANDOFF、AGENTS 脚本顺序与设计文档。无新依赖。

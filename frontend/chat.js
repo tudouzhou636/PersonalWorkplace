@@ -190,6 +190,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   }
   const cid=computed(()=>sessions.active),title=computed(()=>chats.value.find(c=>c.id===cid.value)?.title||'新对话')
   const share=computed({get:()=>!!sessions.sharing[cid.value],set:v=>{if(!v)revoke();sessions.sharing[cid.value]=v}})
+  const memoryCenter=ref(), temporary=ref(false), touched=ref({})
   const jobs=reactive({}),task=computed(()=>jobs[cid.value])
   const scope=ref([]),includeFiles=ref(false),weekly=ref(false)
   const sources={mail:'全部邮箱缓存',ddl:'作业',canvas:'Canvas 在线附件',study:'作业与课表排程',event:'日程草案',schedule:'日程',diary:'日记',notes:'随手记',f1:'F1',tennis:'网球'}
@@ -343,6 +344,8 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   async function send(text,mode='auto',options={}){
     if(!text?.trim()||!cid.value||wait.value)return
     const id=cid.value,request={text:text.trim(),mode,options:JSON.parse(JSON.stringify(options)),share:share.value}
+    request.temporary=temporary.value
+    if(mode==='workflow'){request.mode='study';request.share=false;request.workflow=options.id;request.options={}}
     request.scope=[...scope.value]
     request.request_id=crypto.randomUUID()
     historyList.value=[]
@@ -372,13 +375,14 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
   }
   function retry(){
     const f=failure.value
-    return send(f.text,f.mode,f.options)
+    return send(f.text,f.workflow?'workflow':f.mode,f.workflow?{id:f.workflow}:f.options)
   }
   function read(r){return send('阅读「'+r.title+'」的作业要求和附件','read',{assignment_id:r.key})}
   async function choose(mode,options=null){
     if(panel.value===mode&&!options){panel.value='';return}
     panel.value=mode;keyword.value='';kinds.value=[];file.value='';pageNo.value=1
-    if(mode==='study')plan.value=options?JSON.parse(JSON.stringify(options)):{days:14,minutes:120,daily:180,block:45,weekends:true,start_at:'09:00',stop_at:'22:00',keyword:''}
+    touched.value=options?{...options}:{}
+    if(mode==='study')plan.value={days:14,minutes:120,daily:180,block:45,weekends:true,start_at:'09:00',stop_at:'22:00',keyword:'',...JSON.parse(JSON.stringify(options||{}))}
     if(mode==='read'){
       selected.value='';choices.value=await api('ddl')
       choices.value.sort((a,b)=>a.submitted-b.submitted)
@@ -391,11 +395,11 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
       const a=choices.value.find(a=>a.id===selected.value)
       if(a)return send('阅读「'+a.title+'」的要求与附件'+(file.value?' · '+file.value:''),'read',{assignment_id:a.id,file_keyword:file.value,page:pageNo.value})
     }
-    if(panel.value==='study')return send('制定 '+plan.value.days+' 天学习计划 · '+plan.value.start_at.slice(0,5)+' 至 '+plan.value.stop_at.slice(0,5),'study',plan.value)
+    if(panel.value==='study')return send('制定学习计划','study',Object.fromEntries(Object.entries(plan.value).filter(([k])=>k in touched.value||k==='keyword'||k==='days')))
   }
   function key(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(draft.value)}}
   const reopenBrief=()=>window.dispatchEvent(new Event('open-briefing'))
-  return {jobs,historyList,historyTasks,task,states,errors,scope,sources,control,includeFiles,weekly,ongoing,reopenBrief,today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
+  return {memoryCenter,temporary,touched,jobs,historyList,historyTasks,task,states,errors,scope,sources,control,includeFiles,weekly,ongoing,reopenBrief,today,refreshing,updateBrief,prefs,editingPrefs,prefDialog,saving,collapsed,choicesByKey,resetPrefs,customize,savePrefs,prefError,copyReply,feed,input,cid,turns,limit,title,share,draft,wait,failure,err,loading,filter,results,editing,editName,rename,remove,visit,switchTo,fresh,send,key,read,retry,choose,runTool,cfg,choices,selected,panel,keyword,kinds,plan,file,pageNo,status,chatTime,chatLabels,sessions,go}
 },template:`
 <div class="chatShell">
 <div class="chatGrid" :class="{collapsed}">
@@ -439,13 +443,18 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
    <button v-if="r.brief?.day===today" class="explain" :disabled="refreshing||!!wait" @click="updateBrief(r)">{{refreshing?'更新中…':'更新简报'}}</button>
    <details v-if="r.evidence"><summary>查看本地原文片段</summary><div class="plainChat">{{r.evidence}}</div></details>
    <small v-if="r.withdrawn">草案已撤销或过期</small>
-   <study-card v-if="r.plan?.length&&!r.withdrawn&&!(task?.turn===r.id&&task.state==='cancelled')" :turn="r" :cid="cid" @refresh="switchTo(cid)" @changed="switchTo(cid)" @edit="choose('study',$event)"></study-card>
-   <button v-else-if="r.settings" @click="choose('study',r.settings)">调整计划</button>
+   <button v-if="r.reasons" @click="memoryCenter.open()">使用记忆 · {{r.reasons.join('，')}} · 纠正</button>
+   <template v-if="r.confirmed&&r.settings&&!temporary">
+    <button @click="memoryCenter.open('workflow/'+r.task)">确认保存学习流程</button>
+    <button v-for="id in r.receipt?.ids" @click="memoryCenter.open('episode/'+id)">记录已完成 #{{id}}</button>
+   </template>
+   <study-card v-if="r.plan?.length&&!r.withdrawn&&!(task?.turn===r.id&&task.state==='cancelled')" :turn="r" :cid="cid" @refresh="switchTo(cid)" @changed="switchTo(cid)" @edit="choose('study',r.private_turn?(r.edit_base||{}):$event)"></study-card>
+   <button v-else-if="r.settings" @click="choose('study',r.private_turn?(r.edit_base||{}):r.settings)">调整计划</button>
    <div v-if="!r.brief&&r.refs?.length" class="chatRefs"><div v-for="x in r.refs" class="line">
      <button @click="visit(x)" class="grow refLink"><small>{{x.kind==='mail'?'邮件':chatLabels[x.kind]}}</small><strong>{{x.title}}</strong><span>{{x.fullNote??x.detail}}</span></button>
      <button v-if="x.kind==='ddl'" :disabled="!!wait" @click="read(x)">读附件</button>
    </div></div>
-   <button v-if="r.local&&!r.brief?.summary&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>
+   <button v-if="r.local&&!r.private_turn&&!r.brief?.summary&&!r.evidence&&r.refs?.length&&!r.pick&&!r.plan&&turns.indexOf(r)>=turns.length-8&&cfg" class="explain" :disabled="!!wait" @click="share?send('总结这份资料，列出重点和下一步','explain',{turn:r.id}):err='请先勾选下方「允许 AI 阅读检索片段」'">✧ 让 AI 总结</button>
   </div>
  </div>
  <details class="taskCard" v-if="task" open>
@@ -476,7 +485,8 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  <div class="line wrap"><label v-for="(label,k) in sources"><input type="checkbox" v-model="scope" :value="k" :disabled="!!wait">{{label}}</label></div>
  <div class="line wrap"><input v-model="keyword" placeholder="可选 · 关键词"><label><input type="checkbox" v-model="weekly">仅本周</label><label><input type="checkbox" v-model="includeFiles">在线读附件</label>
  <button :disabled="!!wait" @click="send('本地整理重要邮件、作业与学习计划','template',{keyword,minutes:45})">本地查重要邮件、作业并排课</button></div></details>
- <div class="line wrap tools"><button v-for="(label,k) in {search:'跨模块检索',read:'读作业',study:'学习计划'}" :class="{active:panel===k}" @click="choose(k)" :disabled="!!wait">{{label}}</button>
+ <memory-center ref="memoryCenter" :temporary="temporary" @refresh="switchTo(cid)" @run="send('执行已保存流程','workflow',{id:$event})"></memory-center>
+ <div class="line wrap tools"><button @click="memoryCenter.open()">记忆中心</button><label><input type="checkbox" v-model="temporary" :disabled="!!wait">临时对话</label><button v-for="(label,k) in {search:'跨模块检索',read:'读作业',study:'学习计划'}" :class="{active:panel===k}" @click="choose(k)" :disabled="!!wait">{{label}}</button>
  <button @click="send('今日邮件日报','mail_daily')" :disabled="loading||!cid||!!wait">邮件日报</button>
  <div class="grow"></div><label v-if="cfg"><input type="checkbox" v-model="share" :disabled="!!wait&&!share">允许 AI 阅读检索片段</label></div>
  <p v-if="err" class="red" @click="err=''">{{err}}</p>
@@ -485,13 +495,13 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  <div class="line wrap"><label v-for="(v,k) in chatLabels"><input type="checkbox" :value="k" v-model="kinds">{{v}}</label></div></template>
  <template v-if="panel==='read'"><select v-if="choices.length" v-model="selected"><option v-for="a in choices" :value="a.id">{{a.course}} · {{a.title}}</option></select><p v-else>尚无可选作业，请先同步 Canvas。</p>
  <div class="line"><input v-model.trim="file" placeholder="可选 · 指定附件名关键词"><span>起始页</span><input type="number" min="1" max="10000" required v-model="pageNo"></div></template>
- <template v-if="panel==='study'">
+ <template v-if="panel==='study'"><small>未改动项优先使用已开启的偏好。调整时重新读取有效偏好。</small>
  <div class="planGrid"><label>计划天数<input required type="number" min="1" max="60" v-model="plan.days"></label>
- <label>每项分钟<input required type="number" min="15" max="1440" v-model="plan.minutes"></label>
- <label>单段分钟<input required type="number" min="15" max="180" v-model="plan.block"></label>
- <label>每天上限（分）<input required type="number" min="15" max="720" v-model="plan.daily"></label>
- <label>开始<input required type="time" v-model="plan.start_at"></label><label>结束<input required type="time" v-model="plan.stop_at"></label></div>
- <div class="line"><input v-model.trim="plan.keyword" placeholder="可选 · 课程或作业关键词"><label><input type="checkbox" v-model="plan.weekends">包括周末</label></div></template>
+ <label>每项分钟<input required type="number" min="15" max="1440" @input="touched.minutes=true" v-model="plan.minutes"></label>
+ <label>单段分钟<input required type="number" min="15" max="180" @input="touched.block=true" v-model="plan.block"></label>
+ <label>每天上限（分）<input required type="number" min="15" max="720" @input="touched.daily=true" v-model="plan.daily"></label>
+ <label>开始<input required type="time" @input="touched.start_at=true" v-model="plan.start_at"></label><label>结束<input required type="time" @input="touched.stop_at=true" v-model="plan.stop_at"></label></div>
+ <div class="line"><input v-model.trim="plan.keyword" placeholder="可选 · 课程或作业关键词"><label><input type="checkbox" @input="touched.weekends=true" v-model="plan.weekends">包括周末</label></div></template>
  <div class="line"><button type="button" @click="panel=''">取消</button><div class="grow"></div><button class="primary" :disabled="!!wait||(panel==='read'&&!selected)">{{panel==='study'?'生成计划':panel==='read'?'读取作业':'开始检索'}}</button></div></form>
  <div v-else class="line chatInput"><textarea rows="2" v-model="draft" maxlength="5000" @keydown="key" placeholder="输入问题或继续追问，Shift + Enter 换行" ref="input"></textarea>
  <button title="发送消息" class="primary" :disabled="!draft.trim()||!!wait||loading" @click="send(draft)"><ico n="ArrowUp"/></button></div>

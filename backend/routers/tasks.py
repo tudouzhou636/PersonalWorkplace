@@ -1,3 +1,5 @@
+from ..agent import memory
+from datetime import timedelta
 import threading
 import time
 from fastapi import APIRouter,HTTPException
@@ -14,6 +16,7 @@ router=APIRouter()
 class Request(chat.Message):
     request_id:str=Field(min_length=1,max_length=80)
     scope:list[str]=Field(default_factory=list,max_length=12)
+    workflow:str=''
     template:bool=False
     attachments:bool=False
     week:bool=False
@@ -42,6 +45,30 @@ def start(cid:str,cmd:Request):
                 raise HTTPException(429,'任务队列已满')
             if not set(cmd.scope)<=set('ddl schedule notes diary f1 tennis mail study event canvas'.split()):
                 raise HTTPException(422,'来源无效')
+            local=''
+            flow=None
+            if cmd.workflow:
+                if cmd.temporary or cmd.template:
+                    raise HTTPException(403,'本次不能读取流程')
+                flow=next((h for h in memory.retrieve('workflow',(c,'',False),'local') if h.key==cmd.workflow),None)
+                steps=json.loads(flow.excerpt)[1] if flow else []
+                required={'study','ddl'} if 'search' in steps else {'study'}
+                if steps not in memory.FLOWS or not required<=set(cmd.scope):
+                    raise HTTPException(403,'请开启读取并勾选排程及所需作业权限')
+                cmd.mode='study'
+                cmd.share=False
+            elif not cmd.template and cmd.mode=='auto' and memory.command(cmd.text.strip()):
+                if cmd.text.strip() in ('仅明天早上八点可以','这次例外，仅明天早上八点可以','这次例外，早上八点开始'):
+                    cmd.mode='study'
+                    if 'study' not in cmd.scope:
+                        raise HTTPException(403,'请在多步任务中勾选排程权限，再生成单次例外计划')
+                    cmd.options=dict(start_at='08:00',days=1,first_day=str(now().date()+timedelta(days=int('明天' in cmd.text))))
+                else:
+                    c.execute('BEGIN IMMEDIATE')
+                    local=memory.interpret(c,cmd.text.strip(),cmd.temporary,cid)
+                    cmd.text='管理学习偏好'
+                    cmd.mode='study'
+                cmd.share=False
             if cmd.template:
                 cmd.scope=['mail','ddl','study']+(['canvas'] if cmd.attachments else [])
                 cmd.share=False
@@ -52,10 +79,19 @@ def start(cid:str,cmd:Request):
                 raise HTTPException(400,'请配置模型，或使用本地工具')
             if cmd.mode=='explain' and not cmd.share:
                 raise HTTPException(403,'请先授权解读')
-            if not cmd.template and cmd.mode!='auto':
+            if not cmd.template and not flow and cmd.mode!='auto':
                 cmd.scope={'search':['ddl','schedule','notes','diary','f1','tennis'],'read':['canvas'],
                            'study':['study'],'mail_search':['mail'],'mail_daily':['mail']}.get(cmd.mode,[])
             job=runner.Job(cid,cmd)
+            if cmd.text.strip().startswith(('仅明天','这次例外')) and cmd.mode=='study':
+                job.data['private_turn']=True
+            if local:
+                job.reply=local
+                job.data['private_turn']=True
+            if flow:
+                c.execute('UPDATE memories SET used=? WHERE id=?',(stamp(now()),flow.key))
+                job.data.update(memory={flow.key:flow.rev},private_turn=True,reasons=['用户选择的流程'])
+                job.plan([('search',dict(kinds=['ddl'],status='pending'),None)] if 'search' in steps else [])
             c.execute("INSERT INTO tasks(id,chat,request,fingerprint,state,revision,steps,error,updated,turn,digest) VALUES(?,?,?,?,'queued',0,'[]','',?,NULL,NULL)",
                       (job.id,cid,cmd.request_id,fingerprint,stamp(now())))
             result=store.view(store.get(c,cid,job.id))

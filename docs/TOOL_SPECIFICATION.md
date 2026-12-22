@@ -61,3 +61,10 @@ tools.REGISTRY 声明六种模型、只读风险、授权类型、秒数和结�
 GET /api/chat/{cid}/history/tasks 取本会话记录。POST /api/chat/{cid}/clear-checkpoints 手动清理。POST /api/tasks/{tid}/{continue|retry|replan}?cid=... 使用 revision，前两项另传 scope。状态新增 recoverable、cursor、required、used。原 confirm 仍接受 indexes，新界面附 task，turn 标识不可变草案版本。可恢复时重新授权与模型 share 分离。恢复不触发自动确认。
 
 步骤 code / request_ok / at / retryable / next 与 attempts、retries、last_error、refs、expected、minutes 按阶段提供。search 核对范围与本地引用，冲突查询可无引用。read 要求唯一关联，附件不全标部分。mail_search 和 mail_daily 校验邮件 ID、账号同步下界和缺页。study 重新计算约束计划，对比实际与预计分钟，event 对照解析后的字段。二者检查时段，确认后 receipt.code 为 confirmed。ok、empty、partial、stale_cache、draft、needs_input、bad_reference、rate_limit、conflict 分开。模型回复用 model_reply，不能替代回执。确认响应丢失时界面提示结果未知并重新取得原会话，不重发。
+
+
+## v2.2 阶段 3 候选
+
+/api/memories 的 GET 返回 policy、items，POST 接受 key、value 字符串及可选 course、days（1–365），同键同范围替换。PUT /policy 传 enabled、extract、sharing。POST /{id}/confirm，DELETE /{id} 拒绝或删除，DELETE /all?confirm=true 清空。POST /episode/{event} 复核学习日程已完成，POST /workflow/{task} 复核成功及确认回执。任务请求新增 temporary 和 workflow（记忆 ID），只接受 study 或 search→study，查询固定未交作业，不保存参数或代码，每次检查 scope，关闭模型共享。原任务响应和确认接口保留。
+
+retrieve(query,scope,purpose,k) 返回 Hit(kind,key,rev,locator,excerpt,score)。query 为 study、episode 或 workflow，scope 由服务端构造为连接、精确课程、当次 share。local/model 先检查权限、状态、期限，特定课程优先，按优先级和距最近使用的时间衰减排序。上限 8 条、摘录合计 512 字符。key 为 UUID，locator 为来源引用，使用前复核版本。模型仅在自动模式、文本含学习且授权排程时提供通用偏好，需读取、sharing、share 同开。临时请求跳过。

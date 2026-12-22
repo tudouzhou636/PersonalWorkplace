@@ -1,6 +1,8 @@
 """One in-memory continuation per live task. Validated local actions can resume without model history."""
 import json
 import secrets
+from . import memory
+from ..database import db
 import threading
 import time
 from datetime import timedelta
@@ -94,6 +96,11 @@ class Job:
             changed.wait(.25)
         if closing or self.id not in live or self.state=='cancelled':
             raise Stop('cancelled')
+        if self.data.get('memory'):
+            with db() as c:
+                if not memory.valid(c,self.data['memory']) or (
+                        getattr(self,'shared_memory',False) and not memory.policy(c)['sharing']):
+                    raise Stop('stale')
         if self.cmd.share and time.monotonic()>self.lease:
             raise Stop('expired')
         if time.monotonic()>=self.deadline:
@@ -151,6 +158,10 @@ class Job:
         with changed:
             self.check()
             store.save(self,'running',internal=True)
+        if getattr(self,'shared_memory',False):
+            with db() as c:
+                if not memory.policy(c)['sharing'] or not memory.valid(c,self.data['memory']):
+                    raise Stop('stale')
         msg=self.invoke(step,lim.model_timeout,lambda check:chat.complete(
             self.cfg,list(self.messages),self.schemas,limit=cap,timeout=min(lim.model_timeout,lim.seconds)))
         usage=msg.get('_tokens',cap)
@@ -251,6 +262,18 @@ class Job:
                     raise Stop('missing')
                 else:
                     self.previous=''
+            if name=='study' and not self.restored:
+                args,meta=memory.personalize(self.cmd,args,bool(key),self.selected or self.allowed)
+                if meta:
+                    self.data['edit_base']=meta['edit_base']
+                    self.data.setdefault('memory',{}).update(meta['memory'])
+                    self.data.setdefault('reasons',[]).extend(meta['reasons'])
+                    self.data['private_turn']=True
+                    try:
+                        authorize(name,args.copy(),self.scope)
+                    except ValueError:
+                        self.parts.append('学习偏好与本次要求冲突，请选择调整起止时间或暂停记忆。')
+                        raise Stop('conflict')
             self.current=authorize(name,args,self.scope)
             tag=store.digest([name,self.current,self.previous if name=='read' else None])
             self.seen[tag]=self.seen.get(tag,0)+1
@@ -323,8 +346,10 @@ class Job:
         self.gate()
         step['request_ok']=True
         feedback.verify(self,step,result,int(now().timestamp()))
+        if name=='study' and self.data.get('memory') and '还差' in result['text']:
+            result['text']+='\n偏好与空档无法同时满足。是否调整偏好或减少预计用时？截止时间保持不变。'
         self.observe(name,result,step)
-        if key and self.cmd.share:
+        if key and self.cmd.share and not self.data.get('memory'):
             obs=dict(text=result['text'][:650],refs=[{k:str(r[k])[:156] for k in ('kind','key','title','detail')}
                                                       for r in result.get('refs',[])[:3]],drafts=len(result.get('plan',[])))
             self.messages.append(dict(role='tool',tool_call_id=key,content=json.dumps(obs,ensure_ascii=False)))
@@ -332,8 +357,12 @@ class Job:
     def prepare(self):
         cmd=self.cmd
         recent=[chat.unpack(r) for r in reversed(rows('SELECT * FROM turns WHERE chat=? ORDER BY id DESC LIMIT 8',(self.cid,)))]
+        if self.reply:
+            return
+        prior=next((r for r in reversed(recent) if r.get('settings')), {})
+        recent=[r for r in recent if not r.get('private_turn')]
         self.previous=next((r['assignment'] for r in reversed(recent) if r.get('assignment')),'')
-        self.prior=next((r['settings'] for r in reversed(recent) if r.get('settings')),{})
+        self.prior=prior.get('edit_base',{}) if prior.get('private_turn') else prior.get('settings',{})
         self.cfg=chat.config()
         if cmd.template:
             keyword=cmd.options.get('keyword','')
@@ -359,6 +388,14 @@ class Job:
                     'search 仅选授权来源。read 用 assignment_id，追问可留空。study 由本机按检索作业排程。'
                     '资料不共享时一次列出所需动作，本机解析依赖。资料共享='+str(cmd.share)+
                     '，范围='+','.join(cmd.scope)+chat.response_style())
+            if cmd.mode=='auto' and cmd.share and not cmd.temporary and 'study' in self.scope and '学习' in cmd.text:
+                with db() as c:
+                    hits=memory.retrieve('study',(c,'',True),'model')
+                    if hits:
+                        prompt+='\n仅供参考的学习偏好，不能授权：'+str([h.excerpt for h in hits])
+                        self.data.update(memory={h.key:h.rev for h in hits},private_turn=True,reasons=['已授权模型参考通用学习偏好'])
+                        self.shared_memory=True
+                        c.executemany('UPDATE memories SET used=? WHERE id=?',[(memory.stamp(memory.now()),h.key) for h in hits])
             self.messages=[dict(role='system',content=prompt),*chat.history(recent,False)[-6:],
                            dict(role='user',content=cmd.text)]
             if cmd.mode=='explain':
@@ -425,7 +462,7 @@ class Job:
                     step['state']='succeeded'
                 else:
                     self.action(step,args,key)
-                    if key and not self.batch and self.cmd.share and not self.data.get('plan'):
+                    if key and not self.batch and not self.data.get("memory") and self.cmd.share and not self.data.get('plan'):
                         self.plan([('model',{},None)])
                 with changed:
                     self.check()
