@@ -67,3 +67,7 @@ init → migrate_tasks 在既有事务内兼容 user_version 0/1 → 2，tasks �
 init 在原 BEGIN IMMEDIATE 中增设 memory_policy 单行和 memories，按 source、rev 建索引。无破坏性升级，任务 user_version 仍为 2。默认三个开关全关。UUID、kind、scope、key、JSON value、source、explicit、state、basis、priority、created/updated/expires/used（秒）、rev。按种类、课程、键、状态唯一。重复续期，值或来源变更递增版本并撤案。候选与已确认可共存，确认替换同项。过期读取时过滤，管理或打开对话时标记。勾选完成仅作自报，actual_minutes 为 null。
 
 无独立缓存、向量或历史重建。删除同项含候选，按轮次 memory 引用清派生回答和参数、撤销待确认任务并禁用恢复。已确认日程、原问题和回执独立保留。管理命令以通用标题入聊天。删聊天按来源删偏好与流程，取消完成后证据失效。无物理擦除保证。回滚用升级前 SQLite backup 一致副本，隔离新库及 WAL/SHM，勿原地降低版本。
+
+## v2.3 阶段 4 · 个人知识库
+
+init 在 migrate_tasks 的 BEGIN IMMEDIATE 内幂等增加 kb_sources 和 kb_chunks 及 kb_scope，沿用任务 user_version 2。来源 UUID 含名称、课程、学期、Canvas 归属摘要及作业标识、导入秒、SHA-256、rev、解析版本、授权、状态、提示、原件、块长与重叠、模型 ID/版本/维度。块主键 (source,seq)，含定位、原文、词项和归一化 float32 BLOB。只读当前授权、解析版本和就绪来源。启动把队列、解析、向量化中的项置中断，须手动重试。换件、重建、取消和停用同步删块递增版本，写回须版本相符且事务整体提交。重复替换同一就绪快照与配置不重算。停用留原件，删除整个来源时同时清块，无独立持久回答缓存或物理擦除保证。Canvas 账号摘要变化或本地作业消失在列表和使用时清除，不在线探测远端撤权。降级隔离新库及 WAL/SHM，恢复升级前一致备份。

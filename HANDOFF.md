@@ -1,5 +1,13 @@
 # Personal Workspace 开发交接
 
+## 阶段 4
+
+源码 v2.3 候选，桌面 dist 哈希仍匹配 v1.9，未替换正式 ZIP 或切换实例。现场无 Git，工作区快照与哈希 work/kb23/manifest（97 项），新增四项见 CHANGELOG。Python 3.12.14，锁匹配。改前 102、改后 110 项全部通过，均退出 0。独立交付见 work/agent-releases/v2.3 新批次，EXE SHA-256 为 BA2FC4061ABE7AEAB91E82DF25A3E569697C5E58958DAEBBC70DAE92562397C1。暂存构建与自检退出 0，首行 OK。核验与局限见 TEST_PLAN。
+
+入口为 frontend/knowledge.js（memory 后、chat 前）、backend/routers/indexes.py 和 agent/indexing.py。默认无来源，明确授权快照，单独授权本机嵌入。未验证真实语义模型，手动替换更新，点击查看提取文字。无自动聊天取材或主动监控。回退先停止导入，停用或撤权，正常退出候选，保留后续更改，将四项新增移出并按清单恢复旧源码。隔离候选库及 WAL/SHM，恢复升级前一致快照，勿直接降库。下一阶段可从路线 5、M51 开始，实际模型评测仍待独立环境。
+
+## 历史记录
+
 **源码 v2.2 候选，桌面历史基线 v1.9。** 本轮未替换 dist、正式 ZIP 或托盘实例。测试从 87 增至 102。独立批次在 work/agent-releases/v2.2，开工清单 work/memory22/manifest。请先看 docs/DEVELOPMENT_PROGRESS.md 阶段 3。以下 v2.1 及 v1.9 均为历史记录。
 
 记忆入口 frontend/memory.js、routers/memories.py、agent/memory.py 与 retrieval.py。默认无权限，无导入。删除、撤权、时效和恢复约定见 docs/DATABASE_DESIGN.md 与 TOOL_SPECIFICATION.md。回退先关闭三个开关、撤案，保留更改，恢复白名单旧源码和升级前一致库，勿让旧版处理新轮次。

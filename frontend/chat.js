@@ -486,7 +486,7 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  <div class="line wrap"><input v-model="keyword" placeholder="可选 · 关键词"><label><input type="checkbox" v-model="weekly">仅本周</label><label><input type="checkbox" v-model="includeFiles">在线读附件</label>
  <button :disabled="!!wait" @click="send('本地整理重要邮件、作业与学习计划','template',{keyword,minutes:45})">本地查重要邮件、作业并排课</button></div></details>
  <memory-center ref="memoryCenter" :temporary="temporary" @refresh="switchTo(cid)" @run="send('执行已保存流程','workflow',{id:$event})"></memory-center>
- <div class="line wrap tools"><button @click="memoryCenter.open()">记忆中心</button><label><input type="checkbox" v-model="temporary" :disabled="!!wait">临时对话</label><button v-for="(label,k) in {search:'跨模块检索',read:'读作业',study:'学习计划'}" :class="{active:panel===k}" @click="choose(k)" :disabled="!!wait">{{label}}</button>
+ <div class="line wrap tools"><knowledge-chat :key="cid"></knowledge-chat><button @click="memoryCenter.open()">记忆中心</button><label><input type="checkbox" v-model="temporary" :disabled="!!wait">临时对话</label><button v-for="(label,k) in {search:'跨模块检索',read:'读作业',study:'学习计划'}" :class="{active:panel===k}" @click="choose(k)" :disabled="!!wait">{{label}}</button>
  <button @click="send('今日邮件日报','mail_daily')" :disabled="loading||!cid||!!wait">邮件日报</button>
  <div class="grow"></div><label v-if="cfg"><input type="checkbox" v-model="share" :disabled="!!wait&&!share">允许 AI 阅读检索片段</label></div>
  <p v-if="err" class="red" @click="err=''">{{err}}</p>

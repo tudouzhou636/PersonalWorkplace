@@ -68,3 +68,9 @@ GET /api/chat/{cid}/history/tasks 取本会话记录。POST /api/chat/{cid}/clea
 /api/memories 的 GET 返回 policy、items，POST 接受 key、value 字符串及可选 course、days（1–365），同键同范围替换。PUT /policy 传 enabled、extract、sharing。POST /{id}/confirm，DELETE /{id} 拒绝或删除，DELETE /all?confirm=true 清空。POST /episode/{event} 复核学习日程已完成，POST /workflow/{task} 复核成功及确认回执。任务请求新增 temporary 和 workflow（记忆 ID），只接受 study 或 search→study，查询固定未交作业，不保存参数或代码，每次检查 scope，关闭模型共享。原任务响应和确认接口保留。
 
 retrieve(query,scope,purpose,k) 返回 Hit(kind,key,rev,locator,excerpt,score)。query 为 study、episode 或 workflow，scope 由服务端构造为连接、精确课程、当次 share。local/model 先检查权限、状态、期限，特定课程优先，按优先级和距最近使用的时间衰减排序。上限 8 条、摘录合计 512 字符。key 为 UUID，locator 为来源引用，使用前复核版本。模型仅在自动模式、文本含学习且授权排程时提供通用偏好，需读取、sharing、share 同开。临时请求跳过。
+
+## v2.3 阶段 4 · 个人知识库
+
+/api/indexes 支持 GET 列表、POST multipart（allow、file 或 ticket、course、term、replace、width、overlap、model、version、embedding），/{id} GET 状态或 DELETE 撤权，POST /{id}/cancel、retry、pause、enable、rebuild。GET /{id}/{rev}/{seq} 复查权限与定位，失效 410。禁止本机路径。POST /query 严格 Query，只接受 q、course、term、source、first、last、k、embedding。日期按导入北京时间含两端。返回 mode、answer、refs，含 Hit 加 seq、name、course、reason 和复习要点 point。没有用户输入的工具权限透传。
+    
+预分词为汉字相邻双字和英文数字词。授权筛选后逐块算覆盖率和单位向量点积。精确子串、覆盖率至少 0.6、余弦至少 0.72 任一召回。限定范围的复习综述可浏览集合，「本学期」要求显式标签。排序分为覆盖率加精确命中奖励 1、正余弦乘 0.85 和复习标志奖励 1。按来源每轮 1、2、8 块逐步放宽，完全相同摘录去重。默认 5、最多 8 条，合计 3000 字。无命中拒答，简单同标签不同值提示冲突，其他并列。引用返回前与点击时均重新读取，问答不持久化。

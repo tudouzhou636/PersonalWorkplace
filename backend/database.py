@@ -115,6 +115,16 @@ def migrate_tasks(c):
         created INTEGER, updated INTEGER, expires INTEGER, used INTEGER, rev INTEGER,
         UNIQUE(kind,scope,key,state))''')
     c.execute('CREATE INDEX IF NOT EXISTS memory_source ON memories(source,rev)')
+    c.execute('''CREATE TABLE IF NOT EXISTS kb_sources(
+        id TEXT PRIMARY KEY,name TEXT,course TEXT,term TEXT,origin TEXT,owner BLOB,
+        fingerprint TEXT,rev INTEGER,parser TEXT,updated INTEGER,allowed INTEGER,
+        state TEXT,note TEXT,raw BLOB,width INTEGER,overlap INTEGER,
+        model TEXT,version TEXT,dim INTEGER)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS kb_chunks(
+        source TEXT,seq INTEGER,locator TEXT,excerpt TEXT,terms TEXT,vector BLOB,
+        PRIMARY KEY(source,seq))''')
+    c.execute("CREATE INDEX IF NOT EXISTS kb_scope ON kb_sources(allowed,state,course,term,updated)")
+    c.execute("UPDATE kb_sources SET state='中断',note='请重试' WHERE state IN ('等待','解析','向量化')")
     c.execute('PRAGMA user_version=2')
     cleanup_tasks(c,stamp(now())-7*86400)
     c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")

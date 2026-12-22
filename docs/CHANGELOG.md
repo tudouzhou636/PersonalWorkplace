@@ -25,3 +25,7 @@ v2.1 验证纠错 → v2.2 长期记忆 → v2.3 RAG → v2.4 主动服务 → v
 ## v2.2 阶段 3 候选
 
 新增 backend/agent/memory.py、retrieval.py、backend/routers/memories.py、frontend/memory.js、tests/test_memory.py。修改 backend/app.py、database.py、agent 下 runner/store/feedback、routers 下 chat/tasks、frontend 下 chat.js、chat.css 与 index.html，main.py 自检增加组件检查。更新 README、HANDOFF、AGENTS 脚本顺序与设计文档。无新依赖。
+
+## v2.3 阶段 4 · 个人知识库
+
+新增 backend/agent/indexing.py、backend/routers/indexes.py、frontend/knowledge.js 和 tests/test_retrieval.py。扩展 app、database、materials、main 自检和前端导航、样式、聊天入口及脚本顺序。支持合成回归验证的本地词法和可选回环向量、显式更新与版本引用。未替换已安装程序。

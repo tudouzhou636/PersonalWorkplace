@@ -60,7 +60,8 @@ def _safe_name(name):
     return name
 
 
-def _describe(cfg,folder,item):
+def _describe(cfg,folder,item,assignment=None):
+    item={**item,'kb_assignment':assignment}
     name=_safe_name(item.get('display_name') or unquote(item.get('filename') or '') or f"附件-{item['id']}")
     return dict(name=name,size=item.get('size'),key=_ticket(cfg,folder,{**item,'save_name':name}),
                 locked=bool(item.get('locked_for_user')),inline=bool(item.get('inline')))
@@ -107,6 +108,10 @@ def _requirements(cfg,a):
     return str(soup),refs
 
 
+def soup_text(html):
+    return BeautifulSoup(html,'html.parser').get_text('\n',strip=True)
+
+
 @router.get('/details')
 def details(id:str):
     cfg=cm.config()
@@ -145,7 +150,7 @@ def details(id:str):
                 ref={**ref,**meta}
             except (httpx.HTTPError,ValueError):
                 pass
-            materials.append(_describe(cfg,folder,ref))
+            materials.append(_describe(cfg,folder,ref,id))
     attempts={}
     for s in [*(sub.get('submission_history') or []),sub]:
         if not s or not (s.get('submitted_at') or s.get('attachments') or s.get('attempt')):
@@ -156,6 +161,8 @@ def details(id:str):
             attempts[n]=dict(attempt=n,at=s.get('submitted_at'),files=files,
                              body=BeautifulSoup(s.get('body') or '','html.parser').get_text('\n',strip=True))
     return dict(title=a['name'],course=record[0]['course'],html=html,files=materials,
+                description_key=_ticket(cfg,folder,dict(kb_assignment=id,description_text=True,locked_for_user=True,
+                    save_name=_safe_name(a['name'])+'.txt')),
                 history=[attempts[k] for k in sorted(attempts,reverse=True)],warnings=warnings,
                 due=a.get('due_at'),points=a.get('points_possible'),extensions=a.get('allowed_extensions') or [],
                 can_upload='online_upload' in (a.get('submission_types') or []) and not a.get('locked_for_user'))
@@ -189,7 +196,7 @@ def _copy(cfg,item,out,limit=None):
                     raise HTTPException(403,'下载返回了登录页面，请在 Canvas 确认文件权限')
                 for chunk in r.iter_bytes(65536):
                     if limit and out.tell()+len(chunk)>limit:
-                        raise HTTPException(413,'文件大于 32 MB，请下载后查看')
+                        raise HTTPException(413,f'文件大于 {limit//1024**2} MB，请下载后查看')
                     out.write(chunk)
                 return
         raise HTTPException(502,'下载跳转次数过多，请刷新详情')
@@ -198,6 +205,8 @@ def _copy(cfg,item,out,limit=None):
 @router.post('/materials/{key}/{action}')
 def material(key:str,action:str):
     cfg,folder,item=_lookup(key)
+    if 'description_text' in item:
+        raise HTTPException(403,'仅供知识库使用')
     dest=cm.DATA/'downloads'/folder
     name=item['save_name']
     try:

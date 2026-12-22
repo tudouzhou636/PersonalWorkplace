@@ -122,3 +122,9 @@ queued → running ↔ paused，running → needs_input → running。结束为 
 短期上下文来自 Job 的范围、步骤、选中项、预算与已有任务记录。最近 8 轮用于本地追问，任务模型最多取 history 过滤后 6 条消息。private_turn 排除在模型历史、材料解读和检查点之外。调整表单以 edit_base 中用户提供的原始字段为起点，重新查有效偏好。assistant_preferences.json 只管表达。
 
 长期层使用规范化学习键、用户勾选完成的学习日程及成功任务步骤签名。只有用户的当前输入经有限规则解析，模型、附件、工具及历史不参与提取。显式表单优先，模型填值通过当轮文字线索区分，存在歧义时用表单。晚间与最早时间取较晚者，冲突要求取舍。多课程混排只用通用值。每项时长映射 minutes 和有限标题 workload。仍走 Study、draft、feedback.verify 和确认事务。
+
+## v2.3 阶段 4 · 个人知识库
+
+Knowledge 与聊天弹窗共用 api 和原文卡片。手动 LOCAL_TOOLS 注册只读 knowledge，使用 Spec 与 retrieval.Hit。与自动任务、模型 schemas、explain、turns、记忆和简报隔离。只有专用接口接受向量许可，资料一律按纯文本显示，模型无工具调用或编造引用机会。关闭弹窗或离页释放结果。当前不支持任何对话模型外发。
+    
+用户上传或通过 materials 短期凭据下载，原件只进 SQLite。后台一个 daemon 消费至多八个在途来源，逐份启动可终止的解析子进程（25 秒，Office 解压上限 40 MiB、2000 条），不用 Office、宏、文内链接。Canvas 下载在请求线程内。按批最多 16 块请求向量，超时 3 秒，批间总预算 90 秒。取消或撤权使版本作废，解析轮询与批间检查停工，已发请求不能撤回。冻结程序沿用 freeze_support。

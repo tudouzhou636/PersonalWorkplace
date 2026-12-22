@@ -44,6 +44,12 @@ def run():
         from backend.fetchers.mail import parse, protect
         if protect(protect(b'mail-probe'),True)!=b'mail-probe' or not parse(b'Subject: Action required\r\n\r\nPlease submit the report')['todo']:
             raise RuntimeError('Local mail self-test failed')
+        from backend.agent import indexing
+        import sqlite3
+        with sqlite3.connect(':memory:') as check_db:
+            check_db.execute('CREATE VIRTUAL TABLE probe USING fts5(body)')
+        if not indexing.parse(('probe.txt',b'workspace',100,10),lambda:True):
+            raise RuntimeError('Index parser failed')
         from pypdf import PdfReader
         from backend.agent.study import draft,Study
         if not callable(PdfReader) or 'plan' not in draft(Study()):
@@ -127,7 +133,7 @@ def run():
             window.events.loaded.wait(15)
             for _ in range(30):
                 if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台') && !document.querySelector('.timeline .tennis,.timeline .f1') && !!app.component('SubmissionDialog')"):
-                    if not window.evaluate_js("!!app.component('MemoryCenter') && !!app.component('MorningBrief') && !!window.checkMorning && !!app.component('Mail') && !!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !document.querySelector('.heroAsk') && document.querySelector('aside button:nth-of-type(2)').textContent.includes('AI 助手')"):
+                    if not window.evaluate_js("!!app.component('Knowledge') && !!app.component('MemoryCenter') && !!app.component('MorningBrief') && !!window.checkMorning && !!app.component('Mail') && !!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !document.querySelector('.heroAsk') && document.querySelector('aside button:nth-of-type(2)').textContent.includes('AI 助手')"):
                         break
                     window.destroy()
                     if window.events.closed.is_set() or len(jobs.get_jobs())!=3:
