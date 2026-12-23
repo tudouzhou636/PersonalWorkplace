@@ -172,3 +172,20 @@ main:has(.chatShell){padding-bottom:18px}
 .memoryBox p{font-size:13px;line-height:1.6;margin:10px 0}
 .memoryBox input:not([type=checkbox]),.memoryBox select{max-width:100%;width:170px}
 .memoryBox input[type=number]{width:74px}
+/* Keep the proposal and its controls reachable in a zoomed WebView. */
+@media(max-width:850px), (max-height:570px){
+ .chatShell{height:auto;overflow:visible}
+ .chatGrid{height:auto;grid-template-columns:minmax(0,1fr)}
+ .threads{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;padding:8px}
+ .threads small{display:none}
+ .threadList{grid-column:1/-1;max-height:88px}
+ .chatHead.line,.proposal .line,.chatFoot .line{flex-wrap:wrap}
+ .chatFeed{flex:none;height:clamp(210px,52vh,460px);padding:10px}
+ .chatFoot{padding:10px}
+ .chatFoot .chatInput{flex-wrap:nowrap}
+ .chatInput textarea{min-width:0}
+ .starterGrid,.planGrid{grid-template-columns:minmax(0,1fr)}
+ .chatHead.line{padding:8px}
+ .proposal{padding:8px}
+ .proposal button{white-space:normal}
+}

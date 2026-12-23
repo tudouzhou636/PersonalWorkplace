@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from ..config_manager import config
 from ..database import now, midnight,TZ
-from ..routers.schedule import Event, add
+from ..routers.schedule import Event
 from ..routers.dashboard import events
 
 
@@ -34,9 +34,9 @@ def call(text,day=None):
     if not cfg.llm_key and not cfg.llm_url.startswith(('http://127.0.0.1','http://localhost')):
         raise HTTPException(400,'请先在设置中配置 AI 密钥和模型')
     tools = [tool('extract','只提取明确的待办，返回候选日程，无待办返回空列表。',Tasks)] if day else [
-        tool('create_event','仅用户明确要求创建时写入一个日程。',Event),
+        tool('create_event','只生成一条待用户核对的日程草案，不能写入。',Event),
         tool('query','按日期查询。两端均含。kinds 为空时查所有。冲突需包括双方类型。keyword 只填具体名称关键词。',Query)]
-    # Legacy direct commands require explicit user intent before model routing.
+    # A prefix can select the draft tool, never authorize a write.
     allow_add = not day and text.strip().startswith(('添加','新增','创建','新建'))
     if not day and not allow_add:
         tools = tools[1:]
@@ -59,8 +59,8 @@ def call(text,day=None):
         if allow_add and f['name']=='create_event':
             event = Event.model_validate(args)
             event.done = False
-            add(event)
-            return dict(message=f'已添加「{event.title}」 · {fmt(event.values()[1])}')
+            return dict(message=f'待确认「{event.title}」 · {fmt(event.values()[1])}，尚未写入日程。',
+                        tasks=[event.model_dump(mode='json')],requires_confirmation=True)
         if not day and f['name']=='query':
             return query(Query.model_validate(args))
         raise ValueError()

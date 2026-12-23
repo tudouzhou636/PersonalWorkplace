@@ -118,6 +118,8 @@ def run():
                     return
             except Exception:
                 logging.exception('Could not flush draft')
+                show()
+                return
         quitting.set()
         window.destroy()
 

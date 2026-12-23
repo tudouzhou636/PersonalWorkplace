@@ -193,7 +193,12 @@ class Workspace(unittest.TestCase):
         calls = [reply('create_event',event),reply('query',query),reply('extract',dict(tasks=tasks))]
         c = self.client
         with patch('backend.agent.assistant.httpx.post',side_effect=calls):
-            self.assertIn('已添加',c.post('/api/agent',json=dict(text='添加组会')).json()['message'])
+            draft=c.post('/api/agent',json=dict(text='添加组会')).json()
+            self.assertTrue(draft['requires_confirmation'])
+            self.assertEqual(c.get('/api/schedule').json(),[])
+            self.assertEqual(draft['tasks'][0]['title'],'开组会')
+            for n in (1,0):
+                self.assertEqual(c.post('/api/agent/import',json=dict(tasks=draft['tasks'])).json(),n)
             self.assertIn('开组会',c.post('/api/agent',json=dict(text='查日程')).json()['message'])
             file = cm.DATA/'diary/2026-12-15.md'
             file.write_text('交材料',encoding='utf8')

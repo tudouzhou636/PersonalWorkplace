@@ -80,8 +80,11 @@ class Active(unittest.TestCase):
         self.assertGreater(len(d['plan']),1)
         self.assertFalse(rows('SELECT id FROM schedule'))
         b=dict(token=d['token'],selected=[1])
+        self.assertEqual(self.state()['report']['total'],0)
         self.post('confirm',b)
         self.post('confirm',b,409)
+        self.time=datetime.fromtimestamp(d['plan'][1]['start'],TZ)
+        self.assertEqual(self.state()['report']['total'],1)
         self.assertEqual(rows('SELECT start FROM schedule'),[dict(start=d['plan'][1]['start'])])
 
     def test_accounts(self):
@@ -258,6 +261,32 @@ class Active(unittest.TestCase):
             self.assertEqual(d['risks'][0]['estimate'],61)
             model.assert_not_called()
             embed.assert_not_called()
+
+    def test_exit_during_delivery(self):
+        import subprocess,sys
+        # Stay clear of the independent Sunday 19:00 weekly notification.
+        self.time=self.time.replace(hour=16)
+        self.sync()
+        with db() as c:
+            c.execute("UPDATE ddl SET due=due-3600")
+        self.sync()
+        code="""import os,sys
+from pathlib import Path
+from datetime import datetime
+from backend import config_manager as cm
+cm.DATA=Path(sys.argv[1])
+from backend.agent import active
+active.now=lambda: datetime.fromisoformat(sys.argv[2])
+active.toast=lambda: os._exit(47)
+active.tick()
+"""
+        args=[sys.executable,'-B','-c',code,str(cm.DATA),self.time.isoformat()]
+        self.assertEqual(subprocess.run(args,timeout=45).returncode,47)
+        database.init()
+        self.time+=timedelta(hours=1,minutes=1)
+        active.tick()
+        self.toast.assert_not_called()
+        self.assertTrue(self.state()['items'])
 
     def test_restarted_process(self):
         import subprocess
