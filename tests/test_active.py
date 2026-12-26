@@ -105,6 +105,79 @@ class Active(unittest.TestCase):
         self.assertFalse(self.state()['enabled'])
         self.toast.assert_not_called()
 
+    def test_fragmented_replan_and_locked_events(self):
+        self.time=datetime(2027,3,1,8,tzinfo=TZ)
+        start=stamp(self.time)-8*3600
+        other=self.base+'/7/10'
+        with db() as c:
+            c.execute("UPDATE ddl SET title='A',due=?",(start+12*3600,))
+            c.execute("INSERT INTO ddl VALUES(?, '课程','B',?,'',0,'',?)",(other,start+45000,self.base))
+            c.execute('UPDATE memory_policy SET enabled=1')
+            memory.save(c,'stop_at','11:10')
+            memory.save(c,'daily',90)
+            for i,(a,b) in enumerate([(595,630),(420,435),(780,810),(840,885)],1):
+                c.execute("INSERT INTO schedule(id,title,start,end) VALUES(?,'固定',?,?)",(i,start+a*60,start+b*60))
+            c.executemany('INSERT INTO study_blocks VALUES(?,?)',[(2,self.key),(3,self.key),(4,other)])
+            c.execute("INSERT INTO weekly_events VALUES(3,'series','2027-03-01','2027-03-08')")
+        self.sync()
+        self.post('hours',dict(obj=self.key,estimate=30))
+        self.post('hours',dict(obj=other,estimate=45))
+        before=rows('SELECT * FROM schedule ORDER BY id')
+        draft=self.post('draft')
+        # The recurring block stays in place and still counts against the daily limit.
+        self.assertEqual(draft['total'],30)
+        with db() as c:
+            memory.save(c,'daily',120)
+        draft=self.post('draft')
+        self.assertEqual(draft['total'],0)
+        self.assertEqual([(e['assignment'],e.get('move'),e['start']-start,e['end']-start) for e in draft['plan']],
+                         [(other,4,540*60,585*60),(self.key,None,640*60,670*60)])
+        self.assertEqual(rows('SELECT * FROM schedule ORDER BY id'),before)
+        approval=dict(token=draft['token'],selected=[0,1])
+        with db() as c:
+            c.execute("INSERT INTO schedule(title,start,end) VALUES('临时会议',?,?)",(start+645*60,start+660*60))
+        self.post('confirm',approval,409)
+        self.assertEqual(rows('SELECT * FROM schedule WHERE id<=4 ORDER BY id'),before)
+        with db() as c:
+            c.execute('DELETE FROM schedule WHERE id=5')
+            # Simulate a second-slot conflict after the first move within the transaction.
+            c.execute(f"""CREATE TRIGGER late_conflict AFTER UPDATE OF start ON schedule
+                         WHEN NEW.id=4 AND NEW.start>0 BEGIN
+                         INSERT INTO schedule(title,start,end) VALUES('冲突',{start+645*60},{start+660*60});
+                         END""")
+        approval['token']=self.post('draft')['token']
+        self.post('confirm',approval,409)
+        self.assertEqual(rows('SELECT * FROM schedule ORDER BY id'),before)
+        with db() as c:
+            c.execute('DROP TRIGGER late_conflict')
+        self.post('confirm',approval)
+        self.post('confirm',approval,409)
+        self.assertEqual(rows('SELECT * FROM schedule WHERE id<=3 ORDER BY id'),before[:3])
+        self.assertEqual(len(rows('SELECT * FROM study_blocks')),4)
+
+    def test_move_locks_when_original_starts(self):
+        self.sync()
+        with db() as c:
+            for title in ('原学习块','会议'):
+                c.execute('INSERT INTO schedule(title,start,end) VALUES(?,?,?)',(title,self.t+60,self.t+1800))
+            c.execute('INSERT INTO study_blocks VALUES(1,?)',(self.key,))
+        draft=self.post('draft')
+        self.assertEqual(draft['plan'][0]['move'],1)
+        self.time+=timedelta(minutes=2)
+        self.post('confirm',dict(token=draft['token'],selected=[0]),409)
+        self.assertEqual(rows('SELECT start FROM schedule WHERE id=1'),[dict(start=self.t+60)])
+
+    def test_existing_future_work_outside_proposal_window(self):
+        self.sync()
+        with db() as c:
+            c.execute('UPDATE ddl SET due=?',(self.t+20*86400,))
+            start=self.t+16*86400
+            c.execute("INSERT INTO schedule(title,start,end) VALUES('已排',?,?)",(start,start+7200))
+            c.execute('INSERT INTO study_blocks VALUES(1,?)',(self.key,))
+        draft=self.post('draft')
+        self.assertEqual(draft['risks'][0]['arranged'],120)
+        self.assertFalse(draft['plan'])
+
     def test_recheck_move(self):
         self.sync()
         with db() as c:

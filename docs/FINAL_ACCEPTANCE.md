@@ -1,4 +1,10 @@
-# Personal Workspace v2.5 集成验收
+# Personal Workspace 集成验收
+
+## 2026-12-26 · v2.6 Windows x64 候选验收
+
+合并 T01–T05，更新工作台、检索、学习排程与简报授权。离线演示运行 python -B demo.py。发布副本回归 164/164，独立目录 EXE --self-test 退出 0，首行 OK v2.6。未测试真实账号或外部服务。下方为历史记录。
+
+EXE SHA-256 为 B33EA06D1890F07200D0B4C419DAE3E6D7C4665A86CADE45E04BA183E6AE9FAE。
 
 ## 2026-12-23 · v2.5 本机发布验收
 

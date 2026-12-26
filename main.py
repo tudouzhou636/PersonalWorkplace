@@ -144,7 +144,7 @@ def run():
                 if icon.visible and window.evaluate_js("document.querySelectorAll('.timeline .strip button').length===7 && document.querySelector('aside button').textContent.includes('工作台') && !document.querySelector('.timeline .tennis,.timeline .f1') && !!app.component('SubmissionDialog')"):
                     if not window.evaluate_js("!!app.component('ActiveCenter') && !!app.component('Knowledge') && !!app.component('MemoryCenter') && !!app.component('MorningBrief') && !!window.checkMorning && !!app.component('Mail') && !!app.component('WorkspaceChat') && !!app.component('AssignmentDetails') && !!toastui.Editor && !!DOMPurify.sanitize && !document.querySelector('.heroAsk') && document.querySelector('aside button:nth-of-type(2)').textContent.includes('AI 助手')"):
                         break
-                    if not window.evaluate_js("document.querySelector('footer span').textContent==='v2.5'"):
+                    if not window.evaluate_js("document.querySelector('footer span').textContent==='v2.6'"):
                         break
                     window.destroy()
                     if window.events.closed.is_set() or len(jobs.get_jobs())!=4:
@@ -179,7 +179,7 @@ def run():
     if test:
         if not passed.is_set():
             raise RuntimeError('WebView2 / tray self-test failed')
-        (cm.DATA/'self-test.txt').write_text(f'OK v2.5 restore + chat navigation + HTTPS + WebView2 + tray close + FastAPI + APScheduler + multipart + submission dialog + assignment details + document editor + DOCX + chat + PDF + study planner\n{cm.DATA}',encoding='utf8')
+        (cm.DATA/'self-test.txt').write_text(f'OK v2.6 restore + chat navigation + HTTPS + WebView2 + tray close + FastAPI + APScheduler + multipart + submission dialog + assignment details + document editor + DOCX + chat + PDF + study planner\n{cm.DATA}',encoding='utf8')
 
 
 if __name__ == '__main__':

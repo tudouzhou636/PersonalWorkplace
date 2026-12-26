@@ -329,7 +329,7 @@ def confirm(cid:str,tid:int,selection:Selection):
         store.approve(c,cid,tid,data)
         try:
             selected=[plan[i] for i in indexes]
-            if data.get('task') and data.get('settings'):
+            if data.get('settings'):
                 from ..agent.study import check_limits
                 check_limits(c,Study.model_validate(data['settings']),selected)
             ids=insert_checked(c,selected)

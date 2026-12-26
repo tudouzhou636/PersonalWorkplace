@@ -9,13 +9,18 @@
 <div class="brand"><b><ico n="Layers" ></ico></b>Personal<br>Workspace</div>
 <small>工作空间</small>
 <button v-for="(tab,key) in tabs" :class="{active:page===key}" @click="go(key)"><ico :n="tab[0]"></ico>{{tab[1]}}</button>
-<footer><i></i> 本地工作台 <span>v2.5</span></footer>
+<footer><i></i> {{demo?'合成数据':'本地工作台'}} <span>v2.6</span></footer>
 </aside>
 <main>
-<header class="line"><h1>{{tabs[page][1]}}</h1><div class="grow"></div><ico n="CalendarDays"></ico>{{dateText}}</header>
+<header class="line wrap"><h1 tabindex="-1">{{tabs[page][1]}}</h1>
+<template v-if="demo"><strong class="demoLabel">离线演示 · 合成数据</strong><button @click="resetBox.showModal()"><ico n="RotateCcw"></ico>重置演示</button></template>
+<div class="grow"></div><span>{{dateText}}</span></header>
 <keep-alive include="WorkspaceChat"><component :is="page" :key="page" @go="go"></component></keep-alive>
 </main>
-<morning-brief></morning-brief>
+<morning-brief v-if="!demo"></morning-brief>
+<dialog v-if="demo" ref="resetBox" class="demoReset" aria-labelledby="resetTitle">
+<h2 id="resetTitle">重置合成数据？</h2><p>本次演示中的调整、临时会议和耗时记录将清除。个人工作台不受影响。</p>
+<div class="line"><button autofocus @click="resetBox.close()">取消</button><button class="primary" :disabled="resetting" @click="resetDemo">确认重置</button></div></dialog>
 <div v-if="toast" role="status" class="toast" @click="toast=''">{{toast}}</div>
 </div><script src="/ui/app.js"></script>
 <script src="/ui/settings.js"></script>

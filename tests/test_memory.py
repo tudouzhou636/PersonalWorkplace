@@ -129,6 +129,17 @@ class Memory(unittest.TestCase):
         self.ask(RULE)
         self.assertIn('冲突',self.ask(mode='study',options={'stop_at':'15:00'})['answer'])
 
+    def test_study_gap_with_preferences(self):
+        self.enable()
+        self.add('daily','30')
+        result=self.ask(mode='study',options={'days':1,'minutes':75})
+        self.assertTrue(result['partial'])
+        self.assertIn('还差 45 分钟',result['answer'])
+        self.assertIn('当前偏好',result['answer'])
+        self.assertNotIn('无法同时满足',result['answer'])
+        self.assertFalse(rows('SELECT id FROM schedule'))
+        self.model.assert_not_called()
+
     def test_model(self):
         self.enable(True)
         self.add('start_at','19:37')

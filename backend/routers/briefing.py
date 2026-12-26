@@ -132,6 +132,15 @@ def enrich(cfg,current,brief,body,past,mail,notes):
     try:
         messages=[dict(role='system',content=PROMPT+chat.response_style()),
                   dict(role='user',content=json.dumps(context,ensure_ascii=False))]
+        # Settings can change while the local records are being assembled.
+        latest=cm.config()
+        if not latest.ai_briefing:
+            brief['generation']='disabled'
+            return
+        if any(getattr(latest,k)!=getattr(cfg,k) for k in
+               ('llm_url','llm_key','model','canvas_url','canvas_token')):
+            brief['generation']='unavailable'
+            return
         answer=chat.complete(cfg,messages)
         summary,ranked=model_output(answer.get('content'),len(tasks))
     except HTTPException:

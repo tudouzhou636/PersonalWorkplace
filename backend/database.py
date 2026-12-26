@@ -23,7 +23,7 @@ def midnight(day):
 
 @contextmanager
 def db():
-    conn = sqlite3.connect(cm.DATA / 'workspace.db', timeout=12)
+    conn = sqlite3.connect(cm.data_dir() / 'workspace.db', timeout=12)
     conn.row_factory = sqlite3.Row
     try:
         with conn:
@@ -38,7 +38,7 @@ def rows(sql, params=()):
 
 
 def init():
-    (cm.DATA / 'diary').mkdir(parents=True, exist_ok=True)
+    (cm.data_dir() / 'diary').mkdir(parents=True, exist_ok=True)
     cm.config()
     cm.aliases()
     with db() as c:

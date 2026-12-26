@@ -106,9 +106,123 @@ class BriefingTests(unittest.TestCase):
         self.clock.return_value+=timedelta(days=1)
         self.assertEqual(self.client.post('/api/briefing?refresh=true&day='+first['day']).status_code,409)
 
+    def test_fresh_key_only_stays_local_until_opt_in(self):
+        seed_morning()
+        initial=self.client.get('/api/settings').json()['config']
+        initial['llm_key']='fixture-only'
+        saved=self.client.put('/api/settings/workspace',json=initial)
+        saved.raise_for_status()
+        with patch.object(chat,'complete',return_value=dict(content='{"summary":"ok"}')) as model:
+            first=self.client.post('/api/briefing').json()
+            refreshed=self.client.post('/api/briefing?refresh=true').json()
+            self.assertEqual(model.call_count,0)
+            self.assertIs(initial['ai_briefing'],False)
+            self.assertIs(cm.config().ai_briefing,False)
+            for result in (first,refreshed):
+                self.assertEqual(result['brief']['generation'],'disabled')
+                self.assertEqual(len(result['brief']['groups'][1]['items']),3)
+            config=saved.json()['config']
+            config['ai_briefing']=True
+            self.client.put('/api/settings/workspace',json=config).raise_for_status()
+            self.client.post('/api/briefing?reopen=true').raise_for_status()
+            self.assertEqual(model.call_count,0)
+            updated=self.client.post('/api/briefing?refresh=true').json()
+            self.assertEqual(updated['brief']['generation'],'ai')
+            self.assertEqual(model.call_count,1)
+            self.assertEqual(updated['chat'],first['chat'])
+
+    def test_legacy_missing_flag_skips_upgrade_and_refresh(self):
+        first=self.client.post('/api/briefing').json()
+        with db() as c:
+            c.execute("UPDATE turns SET payload=json_remove(payload,'$.brief.generation')")
+        cm.write('config.json',dict(llm_key='old-fixture'))
+        create()
+        with patch.object(chat,'complete',return_value=dict(content='{}')) as model:
+            self.client.post('/api/briefing').raise_for_status()
+            reopened=self.client.post('/api/briefing?reopen=true').json()
+            updated=self.client.post('/api/briefing?refresh=true').json()
+            self.assertEqual(model.call_count,0)
+        self.assertEqual(reopened['chat'],first['chat'])
+        self.assertNotIn('generation',reopened['brief'])
+        self.assertEqual(updated['brief']['generation'],'disabled')
+        self.assertIs(self.client.get('/api/settings').json()['config']['ai_briefing'],False)
+        self.assertNotIn('ai_briefing',cm.read('config.json',{}))
+
+    def test_existing_choices_survive_older_settings_clients(self):
+        for choice in (True,False):
+            with self.subTest(choice=choice):
+                cm.write('config.json',dict(ai_briefing=choice,llm_key='old-fixture'))
+                create()
+                for path in ('/api/settings','/api/settings/workspace'):
+                    settings=self.client.get('/api/settings').json()
+                    cfg=settings['config']
+                    self.assertIs(cfg.pop('ai_briefing'),choice)
+                    self.client.put(path,json=cfg if path.endswith('workspace') else settings).raise_for_status()
+                    self.assertIs(cm.config().ai_briefing,choice)
+                self.client.put('/api/sports/settings',json=self.client.get('/api/sports/settings').json()).raise_for_status()
+                self.assertIs(cm.config().ai_briefing,choice)
+
+    def test_only_boolean_true_grants_permission(self):
+        for invalid in ('yes','true',1,None):
+            r=self.client.put('/api/settings/workspace',json=dict(ai_briefing=invalid))
+            self.assertEqual(r.status_code,422)
+            cm.write('config.json',dict(ai_briefing=invalid,llm_key='fixture'))
+            self.assertIs(cm.config().ai_briefing,False)
+
+    def test_revoke_during_composition(self):
+        self.configure()
+        seed_morning()
+        def revoke():
+            cm.write('config.json',cm.config().model_dump() | dict(ai_briefing=False))
+            return ''
+        with patch.object(chat,'response_style',side_effect=revoke),patch.object(chat,'complete',return_value=dict(content='{}')) as model:
+            result=self.client.post('/api/briefing').json()
+            self.assertEqual(model.call_count,0)
+        self.assertEqual(result['brief']['generation'],'disabled')
+        self.assertEqual(len(result['brief']['groups'][1]['items']),3)
+
+    def test_changed_model_during_composition(self):
+        self.configure()
+        def switch():
+            cm.write('config.json',cm.config().model_dump() | dict(llm_url='https://changed.invalid'))
+            return ''
+        with patch.object(chat,'response_style',side_effect=switch),patch.object(chat,'complete') as model:
+            result=self.client.post('/api/briefing').json()
+            self.assertEqual(model.call_count,0)
+        self.assertEqual(result['brief']['generation'],'unavailable')
+
+    def test_context_limits_and_sensitive_mail(self):
+        self.configure()
+        seed_morning()
+        start=midnight(MORNING.date())
+        day=MORNING.date()-timedelta(days=1)
+        (cm.DATA/'diary'/f'{day}.md').write_text('甲'*3000+'日记中段标记'+'乙'*2000,encoding='utf8')
+        with db() as c:
+            c.executemany("INSERT INTO schedule(title,start,end) VALUES('日程',?,?)",
+                          [(start+i*600,start+i*600+300) for i in range(-45,55)])
+            c.executemany("""INSERT INTO mail_messages(account,received,subject,snippet,body,important,todo)
+                             VALUES(1,?,'通知','摘要','正文标记',0,0)""",[(start-i,) for i in range(1,20)])
+            c.execute("""INSERT INTO mail_messages(account,received,subject,snippet,important,todo)
+                         VALUES(1,?,'验证码','敏感邮件标记',1,1)""",(start-1,))
+            base=cm.config().canvas_url
+            c.executemany("INSERT INTO ddl VALUES(?,'课程','作业',?,'',1,'',?)",
+                          [(str(i),start-i,base) for i in range(1,30)])
+        with patch.object(chat,'complete',return_value=dict(content='{"summary":"ok"}')) as model:
+            result=self.client.post('/api/briefing').json()
+            self.assertEqual(model.call_count,1)
+        raw=model.call_args.args[1][1]['content']
+        context=json.loads(raw)
+        self.assertLessEqual(len(context['昨日日记']),4000)
+        self.assertEqual(len(context['昨日日程']),40)
+        self.assertEqual(len(context['昨日邮件']),16)
+        self.assertEqual(len(context['昨日统计与作业']),24)
+        self.assertEqual(len(context['tasks']),50)
+        self.assertFalse(any(marker in raw for marker in ('日记中段标记','敏感邮件标记','正文标记')))
+        self.assertGreater(len(result['brief']['groups'][1]['items']),50)
+
     def configure(self):
         cm.write('config.json',dict(llm_url='https://example.org/v1',model='test-model',
-                                    llm_key='secret-api-test',canvas_token='secret-canvas-test'))
+                                    llm_key='secret-api-test',canvas_token='secret-canvas-test',ai_briefing=True))
 
     def test_model_contract_and_local_records(self):
         self.configure()
@@ -154,14 +268,16 @@ class BriefingTests(unittest.TestCase):
     def test_model_fallback_and_disable(self):
         self.configure()
         seed_morning()
-        with patch.object(chat,'complete',side_effect=HTTPException(502,'private error')):
+        with patch.object(chat,'complete',side_effect=HTTPException(502,'private error')) as model:
             first=self.client.post('/api/briefing').json()
+            self.assertEqual(model.call_count,1)
         self.assertEqual(first['brief']['generation'],'unavailable')
         self.assertNotIn('private error',str(first))
         self.assertEqual(len(first['brief']['groups'][1]['items']),3)
         with patch.object(chat,'complete',return_value=dict(content='bad json')):
             r=self.client.post('/api/briefing?refresh=true').json()
             self.assertEqual(r['brief']['generation'],'invalid')
+            self.assertEqual(len(r['brief']['groups'][1]['items']),3)
         settings=self.client.get('/api/settings').json()['config']
         settings['ai_briefing']=False
         self.client.put('/api/settings/workspace',json=settings).raise_for_status()

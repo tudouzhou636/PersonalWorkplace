@@ -1,5 +1,41 @@
 # 开发进度与接手入口
 
+## 2026-12-26 · v2.6 Windows x64 候选验收
+
+合并 T01–T05，更新工作台、检索、学习排程与简报授权。离线演示运行 python -B demo.py。发布副本回归 164/164，独立目录 EXE --self-test 退出 0，首行 OK v2.6。未测试真实账号或外部服务。下方为历史记录。
+
+EXE SHA-256 为 B33EA06D1890F07200D0B4C419DAE3E6D7C4665A86CADE45E04BA183E6AE9FAE。
+
+## 2026-12-26 · T05 源码完成
+
+[实验报告](STUDY_BENCHMARK.md)记录 240 组对照。96 组可全部排满，原贪心排满 91 组，T02 排满 93 组。T02 总缺口比原贪心少 40 分钟，移动次数相同。只评估排入计划的时间。专项 33/33，全量改前 158/158、改后 164/164，Agent 脚本 22/22（全量子集），见[测试矩阵](TEST_PLAN.md)。
+
+无 Git。工作区 `work/todo-T05-20261226/` 保存 5 份改前文档、`before.sha256` 和完整合成明细 `results.json`。回退时先保留后续改动，按清单恢复文档并单独移出[变更记录](CHANGELOG.md)所列三个新文件。未改运行时或存储，未构建、切换或发布。下一项 [T06](../todo.md) 先建立带证据标注的独立检索评测集。
+
+## 2026-12-26 · T04 源码完成
+
+先写演示隔离与主线用例，再实施独立入口和首页。专项 54/54，全量由改前 154/154 增至 158/158，离线脚本 22/22（全量子集）。无头 Edge 演示和普通临时库均通过。超时测试首轮波动及复验见[测试记录](TEST_PLAN.md)。[变更文件](CHANGELOG.md)和[接口](TOOL_SPECIFICATION.md)已同步。
+
+无 Git，改前 19 个文件、`before.sha256` 和验证脚本在工作区 `work/todo-T04-20261226/`。回退前保留后续改动，对照清单恢复原文件，单独移出新增的 `demo.py`。无表结构迁移。未测真实账号、模型、外部同步或桌面。未构建候选与 ZIP，未切换安装或发布 GitHub。下一项 [T05](../todo.md) 做固定种子的排程对照实验。
+
+## 2026-12-26 · T03 源码完成
+
+新用户仅保存密钥后，首次生成和手动刷新简报的模型调用合计从 2 次降为 0 次。旧配置缺字段按关闭处理，保留已有布尔开关。专项 29/29、全量 147 → 154 项通过，`eval_agent.py` 22/22（全量子集），均退出 0。详见[授权矩阵](TEST_PLAN.md)、[工具契约](TOOL_SPECIFICATION.md)与[变更文件](CHANGELOG.md)。未验证真实服务、计费或原生桌面，未构建或发布。
+
+无 Git，工作区 `work/todo-T03-20261226/` 留存改前 15 个文件和 `before.sha256`。回退先保留后续修改，按清单核对恢复。无库迁移。回退到旧代码时需留意其缺字段默认开启。下一项 [T04](../todo.md) 依赖的 T01、T02 均已通过源码验收。
+
+## 2026-12-26 · T02 源码完成
+
+会前 45 分钟与会后 30 分钟的反例已由 60/75 提高至 75/75。截止优先基线与有限重排共用同一套约束。只统计排入计划的时间，不据此认定作业完成。专项 50/50，全量 135 → 147 项全通过，离线脚本 22/22。详见[测试记录](TEST_PLAN.md)及[变更文件](CHANGELOG.md)。尚未对照最优解，未测真实服务、原生桌面或打包。
+
+无 Git。工作区 `work/todo-T02-20261226/` 保存改前 16 个文件及 `before.sha256`。回退时先核对后续编辑，按清单恢复受影响部分，单独处理新增的 `tests/test_study.py`。无库迁移。下一项 [T03](../todo.md) 先核对新配置和旧配置缺字段时的简报授权。
+
+## 2026-12-26 · T01 源码完成
+
+改前全量 133/133。新增断言在旧代码下复现主题总结和提纲各 5 条误引。修复后 `test_retrieval.py` 10/10，全量 135/135，`eval_agent.py` 22/22（全量子集），`bench_kb.py` 两种缺证据问法均返回 0 条，命令均退出 0。详见[测试记录](TEST_PLAN.md)和[文件变更](CHANGELOG.md)。仅测合成数据与向量替身，未测真实语义质量和桌面，未构建或发布。
+
+无 Git，改前 9 个文件和 SHA-256 在工作区 `work/todo-T01-20261226/`。回退先对照 `before.sha256` 与当前差异，保留后续编辑，按需恢复对应文件，无数据库变更。下次按 [T02](../todo.md) 复现并固化排程反例。
+
 ## 2026-12-23 · v2.5 本机发布验收
 
 最终 EXE SHA-256 为 7DB669C4DA2E996F7ECD4954D0A95B28ED55130A9DBC02620794EFB8D0C2EECD。本次结论优先于下方历史候选报告。修复旧 POST /api/agent 的直接写入通道，创建命令只返回 requires_confirmation 与 tasks，核对后由客户端显式调用 /api/agent/import，重复导入同标题同时刻不再新增。普通聊天继续走原有勾选确认。退出时刷新草稿出现异常则保留窗口。改进窄屏聊天布局。
@@ -47,7 +83,7 @@ $python = (Resolve-Path ..\..\work\env\Scripts\python.exe).Path
 |backend/agent/library.py search/read_assignment、study.py draft/insert_checked|检索与排程复用。read 可联网，study 关键词可能匹配多项。确认事务不能拆|
 |backend/routers/agent.py extract/import_tasks/ask、backend/agent/assistant.py call|日记提取与导入分开。旧 ask 可直接写，禁止接入新工具|
 |backend/routers/mail.py report/preview_read/confirm_read、backend/fetchers/mail.py seen_batches|缓存只读与批量令牌分开，保持 DPAPI、原箱回读与 UID 边界|
-|backend/routers/briefing.py generate/enrich、backend/scheduler.py start|简报独立且默认开，不能用聊天开关代替。后台规则尚未实现|
+|backend/routers/briefing.py generate/enrich、backend/scheduler.py start|阶段 0 时简报独立且默认开，后台规则尚未实现。当前源码默认值见 T03|
 
 ## 阶段 0 当时的下一对话起点（历史记录）
 

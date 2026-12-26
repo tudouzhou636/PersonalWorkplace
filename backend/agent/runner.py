@@ -347,7 +347,7 @@ class Job:
         step['request_ok']=True
         feedback.verify(self,step,result,int(now().timestamp()))
         if name=='study' and self.data.get('memory') and '还差' in result['text']:
-            result['text']+='\n偏好与空档无法同时满足。是否调整偏好或减少预计用时？截止时间保持不变。'
+            result['text']+='\n按当前偏好生成的方案仍有缺口。可核对预计用时或调整偏好后重新规划，截止时间保持不变。'
         self.observe(name,result,step)
         if key and self.cmd.share and not self.data.get('memory'):
             obs=dict(text=result['text'][:650],refs=[{k:str(r[k])[:156] for k in ('kind','key','title','detail')}

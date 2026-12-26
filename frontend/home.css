@@ -1,15 +1,36 @@
 .hero{background:linear-gradient(115deg,#0e4645,#277c71);color:white;position:relative;overflow:hidden;padding:26px 30px;border:none}
 .hero>svg{position:absolute;right:0;top:0;width:57%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 65%)}
 .welcome{position:relative;font-weight:600;font-size:23px;letter-spacing:1px}
-.summary section{cursor:pointer;position:relative;transition:.2s}
-.summary section:hover{border-color:#88c7bd;transform:translateY(-2px)}
-.summary p{display:flex;align-items:center;gap:8px;font-weight:600}
-.summary p svg{color:#07816a}
-.summary section:nth-child(2) p svg{color:#d47640}
-.summary section:nth-child(3) p svg{color:#7962b5}
-.summary h2{font-size:clamp(18px,1.65vw,24px);margin:9px 0 4px;line-height:1.4}
-.summary small{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-.ring{position:absolute;right:10%;top:32%;width:52px;height:52px;border-radius:50%;background:conic-gradient(#168673 var(--p),#e9f2ef 0);mask:radial-gradient(circle,transparent 48%,black 50%)}
+.welcomeSub{position:relative;color:#e0f5ef;margin-top:4px}
+.demoLabel{color:#895011;background:#fff1d8;border-radius:6px;padding:4px 9px}
+.demoReset{border:none;border-radius:16px;width:min(400px,90vw);padding:24px;color:var(--ink)}
+.demoReset::backdrop{background:#112d3766}
+.demoReset .line{justify-content:flex-end;margin:20px 0 0}
+.homePage,.activeCenter{overflow-wrap:anywhere}
+.homePage button,.activeCenter button,.kb button{white-space:normal}
+.homePage svg,.activeCenter svg{flex:none}
+.homeFocus{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:16px}
+.homeCount{font-size:13px;color:#09695d;background:#def2ec;border-radius:12px;padding:1px 9px}
+.todayItem,.homeReceipt{display:flex;gap:10px;align-items:center;text-align:left;flex-wrap:wrap}
+.todayItem{width:100%;border:0;border-top:1px solid #ecf0f1;border-radius:0;padding:10px 0}
+.todayItem .grow{flex-basis:100px}
+.todayItem b,.nextDue small,.homeMove strong,.sourceLink{color:#086e62}
+.nextDue{background:#f1f7f6;border-radius:10px;padding:12px 15px;margin:12px 0}
+.nextDue b{display:block;margin:3px 0}
+.homeReceipt{color:#095849;border:1px solid #afddd2;background:#e6f6f0;padding:12px 16px;border-radius:12px;margin-bottom:16px}
+.reviewPanel h2{margin-bottom:3px}.reviewPanel h2 svg,.homeChange b{color:#a45217}
+.homeChange{font-size:13px;background:#fff6e8;padding:8px 11px;margin:10px 0;border-radius:8px}
+.homeMove{font-size:13px;padding:9px 0;border-bottom:1px solid #edf1f3}
+.homeMove span{display:inline-block;color:#96491d;margin-left:6px}
+.homeMove s{color:#687881}.reviewPanel p{margin:8px 0}
+.activeCenter .acChoice{display:flex;align-items:flex-start;gap:6px;border:1px solid var(--border);border-radius:12px;padding:12px;cursor:pointer}
+.acChoice input{flex:none;margin-top:3px}.acChoice strong,.activeCenter .acSaved{color:#076e61}
+.acChoice:has(input:checked){background:#eef9f5;border-color:#399684}
+.acAlert,.activeCenter .acAlert{background:#fff2e0;border-radius:10px;padding:12px;color:#844214;margin:10px 0}
+.acAlert button{margin-left:8px}
+.activeCenter .acDraft:focus,header h1:focus{outline:none}
+.homePage button:focus-visible,.activeCenter button:focus-visible,.acChoice:focus-within{outline:3px solid #0c796b;outline-offset:2px}
+.homePage .timeline .entry{width:100%;border:0;border-top:1px solid #edf1f3;border-radius:0;padding:12px 4px;text-align:left}
 .timeline h2{margin:0;min-width:85px}
 .timeline button{padding:6px 10px;font-size:13px}
 .timeline button:not(.primary){border-color:transparent}
@@ -29,4 +50,6 @@
 .badge{border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600;color:var(--tag);background:color-mix(in srgb,var(--tag) 11%,white)}
 .timeline .empty{padding:26px 0 16px}.timeline .empty button{color:var(--accent);padding:0 4px}
 .answer{white-space:pre-wrap;max-height:265px;overflow:auto}
-@media(max-width:1030px){.ring{width:35px;height:35px;top:43%}.timeline button{padding-inline:6px}}
+@media(max-width:1030px){.timeline button{padding-inline:6px}.homeFocus{gap:10px}.hero{padding:19px 22px}}
+@media(max-width:850px){.homeFocus{display:block}.strip{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.timeline .strip button{flex-direction:column;gap:0;padding-inline:0}.entry{gap:6px}.entry small{max-width:27%}.homePage .hero>svg{opacity:.45}}
+@media(max-width:660px){.homePage .entry small{display:none}.homePage .entry{flex-wrap:wrap}.homePage .entry .grow{flex-basis:80px}.homePage .hero{padding:16px}.welcome{font-size:19px}.acRow label{max-width:100%}}

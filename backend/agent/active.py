@@ -146,11 +146,15 @@ def control(action:Literal['enable','pause','delete'],token:str=''):
     return True
 
 
+def binding_valid(c,r):
+    return r['owner']==_identity(config()).hex() and all(c.execute(
+        'SELECT 1 FROM mail_accounts WHERE id=?',(i,)).fetchone() for i in r['accounts'])
+
+
 def authorized(c,r):
     if closing or not r.get('enabled'):
         return False
-    if r['owner']!=_identity(config()).hex() or any(not c.execute(
-            'SELECT 1 FROM mail_accounts WHERE id=?',(i,)).fetchone() for i in r['accounts']):
+    if not binding_valid(c,r):
         cancel(c,r)
         save(c,r)
         return False
@@ -500,7 +504,7 @@ def citations(c,r,a):
     return hits
 
 
-def calculate(c,r,at,weekly):
+def calculate(c,r,at,weekly,*,include_citations=True):
     current=datetime.fromtimestamp(at,TZ)
     monday=midnight(current.date())+(7-current.weekday())*DAY
     tasks=assignments(c) if r['fresh'] else []
@@ -527,7 +531,10 @@ def calculate(c,r,at,weekly):
     estimates={}
     risks=[]
     moves={}
-    usable=[dict(e) for e in busy if e['end']>at]
+    # Earlier sessions count towards today's cap, even when they no longer
+    # reduce the remaining work. Keep original timestamps for the daily totals.
+    day_start=midnight(current.date())
+    usable=[dict(e) for e in busy if e['end']>day_start-600]
     for a in active:
         k=a['id']
         log=logged.get(k,{})
@@ -540,25 +547,26 @@ def calculate(c,r,at,weekly):
         blocks=[b for b in busy if b['assignment']==k]
         arranged=0
         for b in usable:
-            if b['assignment']!=k:
+            if b['assignment']!=k or b['end']<=at:
                 continue
-            conflict=any(e['id']!=b['id'] and e['start']<b['end'] and e['end']>b['start'] for e in busy)
+            conflict=next((e for e in busy if e['id']!=b['id'] and e['start']<b['end'] and e['end']>b['start']),None)
             if b['done'] or not a['due'] or b['end']>a['due']-1800 or conflict:
+                b['reserved']=True
                 b['assignment']=None
                 if not b['done'] and not b['series'] and b['start']>at:
+                    b['reason']=('与「'+conflict['title']+'」重叠' if conflict else '未在截止前 30 分钟结束')
                     moves.setdefault(k,[]).append(b)
             else:
-                b['start']=max(at,b['start'])
-                arranged+=(b['end']-b['start'])//60
+                arranged+=(b['end']-max(at,b['start']))//60
         risks.append(dict(**a,estimate=estimate,manual=log.get('estimate'),actual=actual,basis=basis,
                           remaining=estimates[k],arranged=arranged,completed=sum(b['done'] for b in blocks),
-                          unknown=sum(b['end']<=at and not b['done'] for b in blocks),refs=citations(c,r,a)))
-    plan=study.draft(settings,current=current,snapshot=(active,usable),estimates=estimates)['plan']
+                          unknown=sum(b['end']<=at and not b['done'] for b in blocks),
+                          refs=citations(c,r,a) if include_citations else []))
+    plan=study.draft(settings,current=current,snapshot=(active,usable),estimates=estimates,moves=moves)['plan']
+    reasons={b['id']:b['reason'] for blocks in moves.values() for b in blocks}
     for p in plan:
-        options=moves.get(p['assignment'])
-        if options:
-            b=options.pop(0)
-            p.update(move=b['id'],old=[b['start'],b['end']],title=b['title'])
+        if 'move' in p:
+            p['reason']=reasons[p['move']]
     for a in risks:
         a['free']=sum((p['end']-p['start'])//60 for p in plan if p['assignment']==a['id'])
         a['gap']=max(0,a['remaining']-a['arranged']-a['free'])
@@ -602,12 +610,16 @@ def confirm(body:Approval):
         items=[data['plan'][i] for i in ids]
         for e in items:
             if 'move' in e:
-                c.execute('UPDATE schedule SET start=0,end=0 WHERE id=? AND done=0',(e['move'],))
+                changed=c.execute("""UPDATE schedule SET start=0,end=0
+                    WHERE id=? AND start=? AND end=? AND start>? AND done=0
+                    AND NOT EXISTS (SELECT 1 FROM weekly_events WHERE event_id=schedule.id)""",
+                    (e['move'],*e['old'],t))
+                check(changed.rowcount==1)
         study.check_limits(c,study.Study(**data['prefs']),items)
         result=study.insert_checked(c,items,allow_moves=True)
         check(r['owner']==_identity(config()).hex())
         c.execute('DELETE FROM active_plan')
         scan(c,r,t)
         save(c,r)
-        emit(c,'审批','','plan','确认调整',None,result,t,'已核实')
+        emit(c,'审批',r['owner'],'plan','确认调整',None,result,t,'已核实')
         return dict(ids=result)

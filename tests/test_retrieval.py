@@ -45,6 +45,20 @@ def fake(model,texts,dim=0):
     return [array('f',[1,0,0] if '下降' in t or 'downhill' in t else ([0,1,0] if 'SVM' in t or t=='svm' else [0,0,1])) for t in texts]
 
 
+def slides(*pages):
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,'w') as z:
+        rels=[]
+        ids=[]
+        for i,text in enumerate(pages,7):
+            rels.append(f'<Rel Id="k{i}" Target="slides/slide{i}.xml"/>')
+            ids.append(f'<sldId r:id="k{i}"/>')
+            z.writestr(f'ppt/slides/slide{i}.xml',f'<p><t>{text}</t></p>')
+        z.writestr('ppt/_rels/presentation.xml.rels','<r>'+''.join(rels)+'</r>')
+        z.writestr('ppt/presentation.xml','<p xmlns:r="urn:r">'+''.join(ids)+'</p>')
+    return out.getvalue()
+
+
 class Retrieval(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
@@ -93,14 +107,65 @@ class Retrieval(unittest.TestCase):
         self.assertFalse(self.query('新版本')['refs'])
         self.assertEqual(self.c.get(ROOT+'/'+a).json()['state'],'失败')
 
+    def test_topic_summary_requires_evidence(self):
+        course='数据库'
+        topic='两阶段锁协议'
+        question=f'总结课件中{topic}的复习重点'
+        scope=dict(course=course,k=5,embedding=False)
+        book=self.add('\n'.join(f'复习重点：关系代数与表结构设计 {i}' for i in range(100)),course=course)
+        self.assertEqual(len(rows('SELECT seq FROM kb_chunks WHERE source=?',(book,))),100)
+        for q in (topic,question,'根据本学期数据库课件总结两阶段锁协议的复习提纲并标注来源'):
+            with self.subTest(q=q):
+                result=self.query(q,**scope)
+                self.assertEqual(len(result['refs']),0)
+                self.assertIn('证据不足',result['answer'])
+                if q!=topic:
+                    self.assertIn('整课概览',result['answer'])
+        self.assertEqual(len(self.query('整课概览',**scope)['refs']),5)
+        self.assertFalse(self.query('整课概览')['refs'])
+
+        deck=slides('复习重点：关系代数','重点掌握表结构。两阶段锁协议分为增长和收缩阶段。')
+        self.add(deck,'other.pptx','其他课程')
+        self.assertFalse(self.query(question,**scope)['refs'])
+        key=self.add(deck,'locks.pptx',course)
+        self.assertFalse(self.query(question)['refs'])
+        self.assertEqual(self.query(question,source=key)['refs'][0]['key'],key)
+        named=self.query('根据本学期数据库课件总结两阶段锁协议的复习提纲并标注来源')
+        self.assertEqual([h['key'] for h in named['refs']],[key])
+        for q in (topic,question,'总结课件中的两阶段锁协议','两阶段锁协议的复习提纲'):
+            hits=self.query(q,**scope)['refs']
+            self.assertEqual([h['key'] for h in hits],[key])
+            hit=hits[0]
+            original=self.locate(hit).json()
+            self.assertIn('幻灯片 2',original['locator'])
+            if q!=topic:
+                self.assertIn(topic,hit['point'])
+                self.assertIn(hit['point'],original['excerpt'])
+        self.add('复习重点：关系代数',course=course,replace=key)
+        self.assertEqual(self.locate(hit).status_code,410)
+        self.assertFalse(self.query(question,**scope)['refs'])
+        self.add(deck,'locks.pptx',course,replace=key)
+        hit=self.query(question,**scope)['refs'][0]
+        self.assertEqual(hit['rev'],3)
+        self.c.delete(ROOT+'/'+key).raise_for_status()
+        self.assertEqual(self.locate(hit).status_code,410)
+        self.assertFalse(self.query(question,**scope)['refs'])
+
+    @patch.object(ix,'embed',side_effect=fake)
+    def test_summary_uses_topic_for_vectors_and_offline_fallback(self,embed):
+        options=dict(model='fixture',version='1',embedding=True)
+        key=self.add('梯度下降',**options)
+        self.add('复习重点：SVM','other.txt',**options)
+        result=self.query('总结课件中 downhill optimization 的复习重点',embedding=True,course=ML)
+        self.assertEqual([h['key'] for h in result['refs']],[key])
+        self.assertEqual(embed.call_args.args[1],['downhill optimization'])
+        embed.side_effect=ValueError
+        self.assertFalse(self.query('总结课件中两阶段锁协议的复习重点',embedding=True,course=ML)['refs'])
+        self.assertEqual(self.query('总结课件中梯度下降的复习重点',embedding=True,course=ML)['refs'][0]['key'],key)
+
     def test_formats(self):
         self.assertIn('段落',ix.chunks('a.docx',office.export_doc('# 测试'),120,10)[0][0])
-        out=io.BytesIO()
-        with zipfile.ZipFile(out,'w') as z:
-            z.writestr('ppt/_rels/presentation.xml.rels','<r><rel Id="k" Target="slides/slide7.xml"/></r>')
-            z.writestr('ppt/presentation.xml','<p xmlns:r="urn:r"><sldId r:id="k"/></p>')
-            z.writestr('ppt/slides/slide7.xml','<p><t>test</t></p>')
-        self.assertIn('幻灯片 1',ix.chunks('a.pptx',out.getvalue(),120,10)[0][0])
+        self.assertIn('幻灯片 1',ix.chunks('a.pptx',slides('test'),120,10)[0][0])
         self.assertEqual(len(ix.chunks('a.txt',b'x'*150,80,10)),2)
         with self.assertRaises(ix.Problem):
             ix.chunks('a.txt',b'',80,10)

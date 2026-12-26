@@ -117,6 +117,38 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,409)
         self.assertEqual(len(rows('select * from schedule')),3)
 
+    def test_fragmented_plan_and_confirmation(self):
+        from backend.agent import study
+        from datetime import datetime
+        clock=datetime(2027,3,1,8,tzinfo=study.TZ)
+        self.enterContext(patch.object(study,'now',return_value=clock))
+        start=midnight(clock.date())
+        with db() as c:
+            c.execute("UPDATE ddl SET due=CASE title WHEN '实验报告' THEN ? ELSE ? END",
+                      (start+12*3600,start+12*3600+1800))
+            c.execute('UPDATE schedule SET start=?,end=?',(start+595*60,start+630*60))
+        opts=dict(days=1,stop_at='11:10',daily=75,workload={'实验报告':30,'课程设计':45})
+        draft=self.send(mode='study',options=opts)
+        self.assertEqual([(e['start']-start,e['end']-start) for e in draft['plan']],
+                         [(540*60,585*60),(640*60,670*60)])
+        self.assertEqual(rows('SELECT id FROM schedule'),[dict(id=1)])
+        self.assertFalse(rows('SELECT * FROM study_blocks'))
+        url=self.path+'/'+str(draft['id'])+'/confirm'
+        with db() as c:
+            c.execute("INSERT INTO schedule(title,start,end) VALUES('临时会议',?,?)",(start+645*60,start+660*60))
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0,1])).status_code,409)
+        self.assertFalse(rows('SELECT * FROM study_blocks'))
+        self.assertEqual(len(rows('SELECT id FROM schedule')),2)
+        # A new, non-overlapping block also invalidates the full daily budget.
+        with db() as c:
+            c.execute('UPDATE schedule SET start=?,end=? WHERE id=2',(start+7*3600,start+7*3600+900))
+            c.execute("INSERT INTO study_blocks VALUES(2,'other')")
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0,1])).status_code,409)
+        self.assertEqual(len(rows('SELECT id FROM schedule')),2)
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,200)
+        self.assertEqual(self.c.post(url,json=dict(indexes=[0])).status_code,409)
+        self.assertEqual(len(rows('SELECT * FROM study_blocks')),2)
+
     def test_deadlines(self):
         with db() as c:
             c.execute('UPDATE ddl SET due=?',(midnight(now().date()),))

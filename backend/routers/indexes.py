@@ -167,6 +167,32 @@ class Query(BaseModel,extra='forbid'):
     embedding:bool=False
 
 
+def summary_topic(q,course):
+    """None for ordinary search, empty only for an unqualified overview."""
+    if not re.search('复习重点|复习提纲|总结|整课概览',q):
+        return None
+    # Strip framing only at the edges. Keep content between the instructions,
+    # including a course name used as part of a more specific topic.
+    text=q.strip(' \t\n。！？?!')
+    text=re.sub(r'^(?:请问|请|帮我|根据|本学期|总结一下|总结|\s)+','',text)
+    if course:
+        text=re.sub('^'+re.escape(course)+r'(?=\s*(?:的|课件|课程|总结|复习|整课|$))','',text)
+    text=re.sub(r'^(?:的?课件(?:中的?|里的?)?|的?课程|总结一下|总结|关于|\s)+','',text)
+    text=re.sub(r'[\s，,]*(?:并)?标注来源$','',text)
+    text=re.sub(r'\s*的?\s*(?:复习重点|复习提纲|整课概览|总结)$','',text)
+    return text.strip(' \t\n，,：:「」“”')
+
+
+def summary_point(excerpt,topic,words):
+    sentences=re.split(r'[。；\n]',excerpt)
+    if not topic:
+        line=next((s for s in sentences if re.search('重点|掌握|复习|key point',s,re.I)),sentences[0])
+        return line.strip()[:140]
+    line=max(sentences,key=lambda s:(topic in s.casefold(),len(words & ix.terms(s))))
+    start=max(0,line.casefold().find(topic)-30)
+    return line[start:start+140].strip()
+
+
 def rank(query):
     validate_canvas()
     sql="""SELECT id,name,course,term,rev,model,version,dim FROM kb_sources
@@ -180,18 +206,20 @@ def rank(query):
             params.append(value)
     docs=rows(sql,params)
     q=query.q.strip().casefold()
-    overview=bool(re.search('复习重点|总结课件|复习提纲',q))
     if '本学期' in q and not query.term:
         return dict(mode='词法',answer='请先选定本学期标签',refs=[])
-    mentioned={d['course'] for d in docs if d['course'] and d['course'].casefold() in q}
+    mentioned=max((d['course'] for d in docs if d['course'] and d['course'].casefold() in q),
+                  key=len,default='')
     if mentioned:
-        mentioned={max(mentioned,key=len)}
-        docs=[d for d in docs if d['course'] in mentioned]
-    if overview and not (mentioned or query.course or query.source):
+        docs=[d for d in docs if d['course']==mentioned]
+    topic=summary_topic(q,mentioned.casefold())
+    overview=topic==''
+    if topic is not None and not (mentioned or query.course or query.source):
         return dict(mode='词法',answer='请限定复习课程或选择来源',refs=[])
     if not q:
         raise HTTPException(422,'请输入问题')
-    words=ix.terms(re.sub('请问|是什么|如何|什么是|根据|本学期|总结|标注来源|课件','',q))
+    needle=topic if topic is not None else q
+    words=ix.terms(topic if topic is not None else re.sub('请问|是什么|如何|什么是|根据|本学期|标注来源|课件','',q))
     models={(d['model'],d['version'],d['dim']) for d in docs if d['dim']}
     vector=None
     mode='词法'
@@ -200,7 +228,7 @@ def rank(query):
         if len(models)==1:
             model,_,dim=next(iter(models))
             try:
-                vector=ix.embed(model,[q],dim)[0]
+                vector=ix.embed(model,[topic or q],dim)[0]
                 mode='混合 · 词法 + 余弦'
             except Exception:
                 mode='词法 · 服务离线、超时或维度异常'
@@ -210,7 +238,7 @@ def rank(query):
             for r in c.execute("""SELECT seq,locator,excerpt,terms,vector FROM kb_chunks
                     JOIN kb_sources ON id=source WHERE source=? AND rev=? AND allowed=1""",(d['id'],d['rev'])):
                 text=r['excerpt']
-                exact=bool(q and q in text.casefold())
+                exact=bool(needle and needle in text.casefold())
                 coverage=len(words.intersection(r['terms'].split()))/max(1,len(words))
                 cosine=0
                 if vector is not None and r['vector']:
@@ -239,8 +267,10 @@ def rank(query):
             refs.append(h)
             budget-=len(text)
     answer='证据不足，未找到可核对的资料'
+    if topic and not refs:
+        answer+='。如需浏览全部主题，请选定课程或来源，另行查询「整课概览」。'
     if refs:
-        answer='复习重点 · 原文摘录' if overview else '相关原文'
+        answer='复习重点 · 原文摘录' if topic is not None else '相关原文'
         if len(refs)>1:
             answer+='（不同说法并列，请核对版本）'
             values={}
@@ -250,12 +280,10 @@ def rank(query):
             conflicts=[k for k,v in values.items() if len(v)>1]
             if conflicts:
                 answer+=' · 表述冲突，请核实「'+'、'.join(conflicts[:3])+'」'
-    if overview and refs:
+    if topic is not None:
         # Extractive only. Every bullet is a substring of its version-checked citation.
-        for i,h in enumerate(refs,1):
-            sentences=re.split(r'[。；\n]',h['excerpt'])
-            line=next((s for s in sentences if re.search('重点|掌握|复习|key point',s,re.I)),sentences[0])
-            h['point']=line.strip()[:140]
+        for h in refs:
+            h['point']=summary_point(h['excerpt'],topic,words)
     return dict(mode=mode,answer=answer,refs=refs)
 
 

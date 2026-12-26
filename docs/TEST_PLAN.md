@@ -1,5 +1,86 @@
 # 分阶段验收矩阵
 
+## 2026-12-26 · T05 排程算法对照
+
+按 [AGENTS.md](../AGENTS.md) 设置解释器，使用合成输入。新脚本只在内存运行，不启动应用，不访问个人数据。全量测试沿用临时 DATA 和外部服务替身。
+
+```powershell
+& $python -B -m unittest discover -s tests -v -k test_eval_study -k test_study -k test_active
+& $python -B eval_study.py --details
+& $python -B eval_study.py --case S034
+& $python -B eval_study.py
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+```
+
+先写 `tests/test_eval_study.py`，脚本缺失时测试失败。实现后新增 6 项通过，覆盖 T02 碎片反例、拆段与尾段、截止与每日上限、移动额度及违规注入、生成稳定性和输入不变、汇总与 P95。全批对照逐格枚举复核三个优化目标。复跑 S034 计划一致，复跑默认汇总除耗时外一致。专项 33/33，全量 164/164，Agent 脚本 22/22（全量子集）。详见[环境、结果和失败样例](STUDY_BENCHMARK.md)。
+
+## 2026-12-26 · T04 无账号演示与首页
+
+Windows、Python 3.12.14，从源码目录按 [AGENTS.md](../AGENTS.md) 设置解释器。普通测试先将 DATA 指向临时目录并注册恢复，演示另建临时库。只用合成内容与外部依赖替身。
+
+```powershell
+& $python -B -m unittest discover -s tests -v -k test_active -k test_integration -k test_app -k test_retrieval
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+foreach ($file in @('active','app','home','knowledge')) { node --check "frontend/$file.js" }
+& $python -B demo.py
+```
+
+专项 54/54，全量 158/158，脚本 22/22（已计入全量），四个 JS 文件语法检查通过。首轮改后全量中 `test_tasks.Tasks.test_limits` 预期 timeout 得到 loop。单测复跑、整套复跑均通过。本机单调钟分辨率 15.625 ms，替身休眠 10 ms，存在时序波动风险，未改该测试或运行时限制。
+
+- 新增 `test_demo_isolation_and_reset`。验证 Host、会话头、端点限制、拒绝向量请求、重置后旧令牌失效，与普通应用并存时对照库未变。另以入口脚本实际监听回环，验证首页标记、正常关闭后临时目录已清理。
+- `test_demo_offline_journey`。阻断外联与通知，在两门课中定位同课两页、检查新旧时间及冲突，查看首页不置换审批令牌。临时会议加入后，旧确认返回 409，日程逐项不变。重排只移动选中项，重放 409，无新增。核对回执编号，90 分钟录入 35 后剩 55，重置清除耗时。
+- `test_demo_wednesday_rollover` 模拟北京时间周三 16:59、17:59、23:59，分别验证本周、下周截止和两项移动。`test_dashboard_respects_subscriptions` 检查未授权、后加邮箱、已完成、过期、静音、暂停、身份变化、标题优先与课程快照过期。
+- 无头 Edge 只放行同源回环页面请求，演示和普通临时工作台均通过。920×660 检查七日视图与普通入口。760×620 用 Enter 打开课件与方案，Escape 关闭弹窗，空格勾选，切回工作台再进入选择已清空。验证插会、拒绝旧方案、重排、确认、回执、工时、取消及确认重置，检查页面无横向溢出。首次联调发现插会按钮路径错误，修正后复验通过。浏览器脚本在工作区 `work/todo-T04-20261226/ui.py` 和 `ui.cjs`，依赖本机 Edge 与 Playwright。可按 [README](../README.md) 手工复现。未验证桌面 WebView2、真实服务或物理断网。
+
+## 2026-12-26 · T03 早间简报授权
+
+Windows，Python 3.12.14。沿用临时 DATA、TestClient、固定北京时间、模型和外部服务替身。从源码目录使用 [AGENTS.md](../AGENTS.md) 中的解释器。
+
+```powershell
+& $python -B -m unittest discover -s tests -v -k test_briefing -k payload_matrix -k test_app
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+node --check frontend/settings.js
+node --check frontend/chat.js
+```
+
+改前全量 147/147。旧代码对仅保存密钥的新用户，在首次生成和更新简报时各调用一次模型替身。改后均为 0 次，显式开启并手动更新为 1 次。新增 7 项覆盖缺字段旧配置和旧简报、保留显式选择、非布尔输入、生成中撤权或切换服务、资料上限及敏感邮件过滤。服务失败或格式异常仍有本地待办。
+
+下表为 `test_payload_matrix` 中每次本地作业检索和简报生成或更新的模型替身调用次数。检索使用独立空会话，普通聊天本身仍可调用模型。
+
+|聊天共享|AI 简报|检索解读|简报生成|
+|---|---|---:|---:|
+|关|关|0|0|
+|关|开|0|1|
+|开|关|1|0|
+|开|开|1|1|
+
+检索解读载荷只含指定检索范围的合成记录和提问。简报载荷核对日记、日程、作业与邮件片段，不含聊天提问。两者的 JSON 均排除邮件正文、邮箱账号、配置密钥与 Canvas 令牌。只在断言中检查合成标记。专项 29/29，全量 154/154。两份 JS 语法检查通过，另用随附 Vue 编译设置及简报模板，并以模拟 API 验证保存密钥、开启和关闭。未测原生界面、真实模型和费用。
+
+## 2026-12-26 · T02 空档碎片与确认
+
+Windows，Python 3.12.14，从源码根目录使用 [AGENTS.md](../AGENTS.md) 指定的解释器。仅用内存快照、临时库、合成数据和外部服务替身。复现和回归命令如下。
+
+```powershell
+& $python -B -X utf8 ..\workspace-review\check_plan.py
+& $python -B -m unittest discover -s tests -v -k test_study -k test_active -k test_chat -k test_memory
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+node --check frontend/active.js
+```
+
+- 基线全量 135/135。旧代码正常顺序排入 60 分钟，人工换序 75 分钟。改后两个顺序均为 75 分钟，缺口为 0。脚本中的两种顺序都经过新策略，原贪心对照在 `test_fragmented_day_and_budget` 中将 `MAX_REORDERS` 设为 0。用例同时断言优化后的具体时刻。
+- 新增 12 项。独立算法 7 项覆盖预算 0 与 1、保留部分改进、紧急作业、无可用时间、同缺口少移动、跨午夜间隔、排除日、已有学习块和日限额。聊天 1 项覆盖草案零日程写入、第二项冲突回滚、非重叠新增块导致额度不足、部分确认和重放。主动建议 3 项覆盖复算、已结束与周重复块、移动后注入冲突并回滚、原时段开始后的锁定及规划窗口外有效学习块。记忆 1 项覆盖当前方案缺口提示和零模型调用。
+- 专项 50/50，全量 147/147，离线脚本 22/22（全量子集），复现与 JS 语法检查通过，均退出 0。额外用种子 20270301 做了 128 组内存检查，重复计算一致，未发现时间约束违规或单项排入分钟低于基线。该次抽查未做最优性比较，T05 对照实验待做。未验原生界面、真实账号、模型和发布包。
+
+## 2026-12-26 · T01 知识库主题总结
+
+运行 `& $python -B -m unittest discover -s tests -p test_retrieval.py -v`。新增 `test_topic_summary_requires_evidence` 与 `test_summary_uses_topic_for_vectors_and_offline_fallback`，通过临时库和本机向量替身核验。100 块合成干扰资料，词法前 5 条，直查、主题总结、提纲的无关引用数从 0 / 5 / 5 降至 0 / 0 / 0，另查整课概览返回 5 条。补充资料后只命中目标课程的第 2 张幻灯片，核对同页摘句、指定来源、替换与删除后的 410、模拟向量输入及离线降级。专项 10/10。未测真实模型效果。
+
+## 历史验收矩阵
+
 阶段 0 只测 B00。阶段 1 实测见文末，其余是未来门槛，每期重复以前各项。命令见[项目约定](../AGENTS.md)。默认夹具为每例私有临时 DATA、TestClient、冻结北京时间、脚本模型、IMAP 假箱、httpx.MockTransport、通知替身及拒绝未匹配外连的探针。只在内存断言合成标记，报告仅记编号、版本、计数、状态与耗时。故障注入仅在临时子进程执行。
 
 |编号|输入与夹具|期望与判定方法|

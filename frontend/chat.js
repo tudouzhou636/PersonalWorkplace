@@ -10,8 +10,8 @@ app.component('BriefContent',{props:['brief'],emits:['visit'],setup(){
   const notices={
     unavailable:'模型暂时无法响应，已显示本地记录。请检查模型连接后点击「更新简报」。',
     invalid:'模型返回的格式无法识别，已显示本地记录。可点击「更新简报」重试。',
-    disabled:'已关闭 AI 简报，以下为本地记录。',
-    unconfigured:'当前为本地简报。在工作台设置中配置模型后，点击「更新简报」即可生成总结与优先级。'
+    disabled:'本次简报仅在本机整理。需要 AI 总结时，请先在「工作台设置 → AI 助手」核对发送范围，勾选早间简报并保存，再点击「更新简报」。',
+    unconfigured:'当前为本地简报。请在工作台设置中配置模型，核对早间简报授权并保存，再点击「更新简报」。'
   }
   return {notices,canVisit:row=>row.kind&&briefTarget[row.kind]!==page.value}
 },template:`

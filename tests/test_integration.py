@@ -44,6 +44,156 @@ class Integration(unittest.TestCase):
         for host in ('localhost:abc', '127.0.0.1:80:99', 'localhost:80@invalid'):
             self.assertEqual(self.client.get('/', headers={'host':host}).status_code, 403)
 
+    def demo(self):
+        from demo import create_demo
+        self.enterContext(patch('socket.create_connection',side_effect=AssertionError))
+        self.enterContext(patch('httpx.HTTPTransport.handle_request',side_effect=AssertionError))
+        self.enterContext(patch('backend.agent.active.toast',side_effect=AssertionError))
+        return self.enterContext(TestClient(create_demo(),headers={'x-workspace':secret}))
+
+    def test_dashboard_respects_subscriptions(self):
+        from backend.agent import active
+        cfg=cm.config()
+        t=sql.stamp(sql.now())
+        with sql.db() as c:
+            c.execute("INSERT INTO ddl VALUES(?,'课程','实验报告',?,'',0,'',?)",
+                      (cfg.canvas_url+'/1/9',t+86400,cfg.canvas_url))
+            c.execute("INSERT INTO mail_accounts(address,credential,synced) VALUES('a@example.invalid',X'',?)",(t,))
+            c.executemany("""INSERT INTO mail_messages(account,validity,uid,received,subject,todo,done)
+                             VALUES(1,1,?,?,?,?,?)""",[
+                (1,t-120,'课程实验报告',0,0),(2,t-60,'值日',1,0),(3,t,'通讯',0,0),
+                (4,t-8*86400,'过期实验报告',1,0),(5,t,'已完成实验报告',1,1)])
+        def home():
+            return self.client.get('/api/dashboard').json()
+        self.assertFalse(home()['mail'])
+        for allowed in (False,True):
+            token=active.preview(active.Rule(mail=allowed))['token']
+            active.control('enable',token)
+            active.synced('Canvas',cfg)
+            if not allowed:
+                self.assertFalse(home()['mail'])
+        with sql.db() as c:
+            c.execute("INSERT INTO mail_accounts(address,credential) VALUES('b@example.invalid',X'')")
+            c.execute("""INSERT INTO mail_messages(account,validity,uid,received,subject,todo)
+                         VALUES(2,1,1,?,'未订阅实验报告',1)""",(t,))
+        self.assertEqual([m['subject'] for m in home()['mail']],['课程实验报告','值日'])
+        self.assertFalse(sql.rows('SELECT * FROM active_plan'))
+        with sql.db() as c:
+            rule=active.read(c)
+            rule['mute']=['已有待办']
+            active.save(c,rule)
+        self.assertEqual([m['subject'] for m in home()['mail']],['课程实验报告'])
+        with sql.db() as c:
+            rule['mute']=[]
+            rule['fresh']=t-86401
+            active.save(c,rule)
+        self.assertEqual([m['subject'] for m in home()['mail']],['值日'])
+        self.assertIsNone(home()['review']['total'])
+        cm.write('config.json',dict(canvas_url='https://different.invalid'))
+        self.assertFalse(home()['review']['enabled'])
+        self.assertFalse(home()['mail'])
+        cm.write('config.json',cfg.model_dump())
+        self.assertTrue(home()['review']['enabled'])
+        active.control('pause')
+        self.assertFalse(home()['mail'])
+
+    def test_demo_wednesday_rollover(self):
+        from datetime import datetime
+        from backend.agent import active
+        from backend.routers import dashboard
+        current=datetime(2030,1,2,16,59,tzinfo=sql.TZ)
+        for module in (sql,active,active.study,dashboard):
+            self.enterContext(patch.object(module,'now',lambda:current))
+        client=self.demo()
+        for hour,day in [(16,3),(17,10),(23,10)]:
+            current=current.replace(hour=hour)
+            client.post('/api/demo/reset').raise_for_status()
+            home=client.get('/api/dashboard').json()
+            self.assertEqual(home['ddl']['due'],sql.stamp(datetime(2030,1,day,18,tzinfo=sql.TZ)))
+            self.assertEqual(len(home['review']['moves']),2)
+            self.assertEqual(home['review']['total'],0)
+
+    def test_demo_isolation_and_reset(self):
+        with sql.db() as c:
+            c.execute("INSERT INTO schedule(title,start,end) VALUES('local-only',1,2)")
+        before=sql.rows('SELECT * FROM schedule')
+        listing=self.client.get('/api/schedule').json()
+        original=cm.DATA
+        client=self.demo()
+        self.assertEqual(cm.DATA,original)
+        self.assertNotIn('data-demo',self.client.get('/').text)
+        self.assertIn('data-demo',client.get('/').text)
+        self.assertEqual(self.client.post('/api/demo/reset').status_code,404)
+        self.assertEqual(client.post('/api/demo/reset',headers={'x-workspace':''}).status_code,403)
+        self.assertEqual(client.get('/api/dashboard',headers={'host':'external.invalid'}).status_code,403)
+        for path in ('sync','ddl/sync','ddl/submit','mail/sync','chat','briefing','indexes','active/preview'):
+            self.assertIn(client.post('/api/'+path).status_code,(403,404,405))
+        self.assertEqual(client.get('/api/settings').status_code,404)
+        self.assertEqual(client.post('/api/indexes/query',json=dict(q='x',embedding=True)).status_code,403)
+        start=client.get('/api/schedule').json()
+        self.assertNotIn('local-only',str(start))
+        d=client.post('/api/active/draft').json()
+        client.post('/api/demo/meeting',json=dict(token=d['token'])).raise_for_status()
+        self.assertEqual(len(client.get('/api/schedule').json()),len(start)+1)
+        client.post('/api/demo/reset').raise_for_status()
+        self.assertEqual(len(client.get('/api/schedule').json()),len(start))
+        self.assertEqual(client.post('/api/active/confirm',json=dict(token=d['token'],selected=[0])).status_code,409)
+        self.assertFalse(client.get('/api/dashboard').json()['review']['receipt'])
+        self.assertEqual(sql.rows('SELECT * FROM schedule'),before)
+        self.assertEqual(self.client.get('/api/schedule').json(),listing)
+        self.assertFalse(sql.rows('SELECT * FROM kb_sources'))
+        self.assertFalse(sql.rows('SELECT * FROM active_rule'))
+
+    def test_demo_offline_journey(self):
+        client=self.demo()
+        home=client.get('/api/dashboard').json()
+        review=home['review']
+        self.assertTrue(review['enabled'] and review['fresh'])
+        self.assertEqual(review['changes'][0]['kind'],'截止提前')
+        self.assertTrue(any('组会' in e['reason'] for e in review['moves']))
+        self.assertEqual(home['mail'][0]['subject'],'数据库 · 两阶段锁协议实验截止提前')
+        self.assertTrue(all('body' not in m and 'snippet' not in m for m in home['mail']))
+        self.assertEqual(len({d['course'] for d in client.get('/api/indexes').json()}),2)
+        question=dict(course='数据库',q='总结课件中两阶段锁协议的复习重点')
+        refs=client.post('/api/indexes/query',json=question).json()['refs']
+        self.assertEqual({h['course'] for h in refs},{'数据库'})
+        self.assertEqual(len(refs),2)
+        for h in refs:
+            page=client.get(f"/api/indexes/{h['key']}/{h['rev']}/{h['seq']}").json()
+            self.assertIn('页',page['locator'])
+            self.assertIn('两阶段锁协议',page['excerpt'])
+        before=client.get('/api/schedule').json()
+        first=client.post('/api/active/draft').json()
+        client.get('/api/dashboard').raise_for_status()  # A refresh must preserve the pending approval.
+        self.assertEqual(first['total'],0)
+        self.assertTrue(first['risks'][0]['refs'])
+        self.assertEqual(client.get('/api/schedule').json(),before)
+        self.assertEqual(client.post('/api/demo/meeting',json=dict(token='invalid')).status_code,409)
+        client.post('/api/demo/meeting',json=dict(token=first['token'])).raise_for_status()
+        occupied=client.get('/api/schedule').json()
+        self.assertEqual(len(occupied),len(before)+1)
+        self.assertEqual(client.post('/api/active/confirm',json=dict(token=first['token'],selected=[0])).status_code,409)
+        self.assertEqual(client.get('/api/schedule').json(),occupied)
+        new=client.post('/api/active/draft').json()
+        self.assertNotEqual(new['plan'][0]['start'],first['plan'][0]['start'])
+        self.assertGreaterEqual(len(new['plan']),2)
+        chosen=new['plan'][0]
+        self.assertIn('old',chosen)
+        approval=dict(token=new['token'],selected=[0])
+        ids=client.post('/api/active/confirm',json=approval).json()['ids']
+        self.assertEqual(ids,[chosen['move']])
+        self.assertEqual(client.post('/api/active/confirm',json=approval).status_code,409)
+        after=client.get('/api/schedule').json()
+        self.assertEqual(len(after),len(occupied))
+        expected={e['id']:e for e in occupied}
+        expected[ids[0]].update(start=chosen['start'],end=chosen['end'])
+        self.assertEqual({e['id']:e for e in after},expected)
+        self.assertEqual(client.get('/api/dashboard').json()['review']['receipt']['ids'],ids)
+        client.post('/api/active/hours',json=dict(obj=chosen['assignment'],actual=35,estimate=90)).raise_for_status()
+        self.assertEqual(client.post('/api/active/draft').json()['risks'][0]['remaining'],55)
+        client.post('/api/demo/reset').raise_for_status()
+        self.assertIsNone(client.post('/api/active/draft').json()['risks'][0]['actual'])
+
 
 class Journey(unittest.TestCase):
     def test_local_journey(self):
@@ -86,23 +236,36 @@ class Journey(unittest.TestCase):
         self.addCleanup(self.client.close)
         fx.seed_morning()
         with patch.object(fx.chat.httpx, 'post') as post:
-            post.return_value.json.return_value = dict(choices=[dict(message=dict(content='{}'))])
-            for share in (False, True):
-                for brief in (True, False):
-                    cm.write('config.json',dict(llm_key='synthetic',ai_briefing=brief))
+            post.return_value.json.return_value = dict(choices=[dict(message=dict(content='{"summary":"ok"}'))])
+            cases = [(False,False),(False,True),(True,False),(True,True)]
+            for index,(share,brief) in enumerate(cases):
+                with self.subTest(share=share,brief=brief):
+                    self.client.put('/api/settings/workspace',json=dict(
+                        llm_key='synthetic-key',canvas_token='synthetic-token',ai_briefing=brief)).raise_for_status()
+                    excluded=('隐藏正文','test@example.org','synthetic-token','synthetic-key','明天才开始')
                     post.reset_mock()
                     path = '/api/chat/'+self.client.post('/api/chat').json()['id']
-                    self.client.post(path,json=dict(text='查找',mode='search',share=share,
-                                                    options=dict(keyword='实验报告'))).raise_for_status()
+                    self.client.post(path,json=dict(text='chat-only',mode='search',share=share,
+                                                    options=dict(kinds=['ddl'],keyword='实验报告'))).raise_for_status()
                     self.assertEqual(post.call_count,int(share))
                     if share:
-                        self.assertTrue('算法实验报告' in str(post.call_args.kwargs['json']))
-                    post.reset_mock()
-                    self.client.post('/api/briefing' if not share and brief else '/api/briefing?refresh=true').raise_for_status()
-                    self.assertEqual(post.call_count,int(brief))
-                    if brief:
                         payload = str(post.call_args.kwargs['json'])
-                        self.assertTrue('第二轮实验' in payload and '隐藏正文' not in payload)
+                        self.assertTrue('chat-only' in payload and '算法实验报告' in payload)
+                        self.assertFalse(any(x in payload for x in excluded+('第二轮实验','请确认答辩时间','研究组周会')))
+                    post.reset_mock()
+                    response=self.client.post('/api/briefing?refresh=true' if index else '/api/briefing')
+                    response.raise_for_status()
+                    result=response.json()['brief']
+                    self.assertEqual(post.call_count,int(brief))
+                    self.assertEqual(result['generation'],'ai' if brief else 'disabled')
+                    self.assertEqual(len(result['groups'][1]['items']),3)
+                    if brief:
+                        body=post.call_args.kwargs['json']
+                        self.assertEqual(set(body),{'model','messages'})
+                        self.assertEqual([m['role'] for m in body['messages']],['system','user'])
+                        payload=str(body)
+                        self.assertTrue(all(x in payload for x in ('第二轮实验','请确认答辩时间','算法实验报告','研究组周会')))
+                        self.assertFalse(any(x in payload for x in excluded+('chat-only','代码示例')))
 
     def test_embedding_scope(self):
         import test_retrieval as kb

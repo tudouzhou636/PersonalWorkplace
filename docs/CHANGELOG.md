@@ -1,5 +1,40 @@
 # 变更记录
 
+## 2026-12-26 · v2.6 Windows x64 候选验收
+
+合并 T01–T05，更新工作台、检索、学习排程与简报授权。离线演示运行 python -B demo.py。发布副本回归 164/164，独立目录 EXE --self-test 退出 0，首行 OK v2.6。未测试真实账号或外部服务。下方为历史记录。
+
+EXE SHA-256 为 B33EA06D1890F07200D0B4C419DAE3E6D7C4665A86CADE45E04BA183E6AE9FAE。
+
+## 2026-12-26 · T05 排程算法对照实验（离线评测）
+
+- 新增 `eval_study.py`、`tests/test_eval_study.py` 和[排程实验报告](STUDY_BENCHMARK.md)。固定种子生成 240 组单日小实例，复用原贪心与 T02，独立穷举并逐格复核。支持按编号查看计划和导出全批 JSON。
+- 三种方法在 600 份作业上分别排满 383、386、398 份，均无违规。更新测试矩阵、进度、HANDOFF 和 todo。未更改应用分配器、接口、数据库或依赖。
+
+## 2026-12-26 · T04 无账号演示与首页聚焦（仅源码）
+
+- 新增 `demo.py`，复用检索、排程、审批和工时接口，预置两门课程、改期、冲突、分页课件、干扰资料和邮件。修改 `backend/config_manager.py`、`backend/database.py` 隔离临时目录。普通应用没有演示重置接口。
+- `backend/agent/active.py` 补充移动原因和确认回执的身份归属。`backend/routers/dashboard.py` 增加只读建议、来源时间、回执和订阅邮件排序。无数据库结构变更。
+- `frontend/index.html`、`app.js`、`home.js`、`home.css`、`knowledge.js`、`active.js` 增加演示标记、重置、今日与确认区、查页、冲突重排和耗时反馈。保留普通工作台七日视图、日记、体育与邮件入口。
+- `tests/test_integration.py` 增加四项用例。同步 README、HANDOFF、todo、进度、[测试矩阵](TEST_PLAN.md)、[工具契约](TOOL_SPECIFICATION.md)和[架构](AGENT_ARCHITECTURE.md)。全量 158/158，脚本 22/22。
+
+## 2026-12-26 · T03 早间简报模型授权（仅源码）
+
+- `backend/config_manager.py` 新建配置默认关闭 AI 简报，缺字段和非布尔值按关闭读取。保留已保存的布尔值。`backend/routers/settings.py` 兼容省略开关的旧客户端。`backend/routers/briefing.py` 在调用前复核授权、模型和 Canvas 配置。
+- `frontend/settings.js` 列出发送范围、费用、升级提醒和关闭方式。`frontend/chat.js` 更新本地简报提示。未改变聊天共享规则。
+- 扩展 `tests/test_briefing.py`、`tests/test_integration.py`。同步 README、HANDOFF、todo、进度、助手架构、工具契约与测试矩阵。无新依赖、数据库迁移或版本切换。
+
+## 2026-12-26 · T02 排程优化（仅源码）
+
+- `backend/agent/study.py` 保留截止优先基线，在有缺口时有限调整任务顺序，比较未排分钟和移动数。补足跨日间隔，保护已开始的安排。`backend/agent/active.py` 计入当天既有学习块，只在实际拟移动时释放对应额度，确认前再次核对原时段。
+- `backend/routers/chat.py` 为普通聊天确认补上每日限额复核。`backend/agent/runner.py` 与 `frontend/active.js` 明确缺口属于当前方案。
+- 新增 `tests/test_study.py`，扩展 `tests/test_active.py`、`tests/test_chat.py`、`tests/test_memory.py`。同步 README、HANDOFF、todo、开发进度、测试矩阵、助手架构与工具契约。无新依赖或数据库变更。
+
+## 2026-12-26 · T01 知识库主题总结（仅源码）
+
+- `backend/routers/indexes.py` 区分主题总结和整课概览。主题参与检索和摘句，无匹配时返回空引用并提示另查概览。继续使用原有分词、索引与授权校验。
+- `tests/test_retrieval.py` 新增合成反例、页内定位、跨课与版本隔离、撤权、模拟向量及离线测试。同步 README、HANDOFF、todo、开发进度、测试矩阵和工具契约。无新增依赖，未更新桌面或发布包。
+
 ## 2026-12-23 · v2.5 本机发布验收
 
 最终 EXE SHA-256 为 7DB669C4DA2E996F7ECD4954D0A95B28ED55130A9DBC02620794EFB8D0C2EECD。本次结论优先于下方历史候选报告。修复旧 POST /api/agent 的直接写入通道，创建命令只返回 requires_confirmation 与 tasks，核对后由客户端显式调用 /api/agent/import，重复导入同标题同时刻不再新增。普通聊天继续走原有勾选确认。退出时刷新草稿出现异常则保留窗口。改进窄屏聊天布局。

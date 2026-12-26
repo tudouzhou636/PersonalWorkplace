@@ -37,8 +37,17 @@ app.component('SettingsPage',{setup(){
 <label>Base URL<input type="url" required v-model.trim="state.config.llm_url"></label>
 <div class="two"><label>API Key<input type="password" autocomplete="off" v-model.trim="state.config.llm_key"></label>
 <label>模型名称<input required v-model.trim="state.config.model"></label></div>
-<label><input type="checkbox" v-model="state.config.ai_briefing">用此模型生成早间简报并排列优先级</label>
-<p>每日首次生成和手动更新时，会向此模型发送昨日日记节选、邮件主题和摘要、日程、作业及待跟进事项。关闭后只在本机整理。</p></section>
+<label><input type="checkbox" v-model="state.config.ai_briefing" aria-describedby="briefingConsent">用此模型生成早间简报并排列优先级</label>
+<div id="briefingConsent">
+<p>新用户默认在本机整理，与聊天共享分开设置。升级保留原开关，旧版可能已默认勾选，请核对。</p>
+<p>勾选并保存后，每日首次生成、手动更新或补做旧版总结时，会向上方模型发送以下资料，<strong>可能产生 API 费用</strong>。</p>
+<ul>
+<li>昨日日记节选（最多 4,000 字符）、昨日日程与完成状态（最多 40 项）。</li>
+<li>昨日邮件的主题、摘要和处理状态（最多 16 封），昨日统计及截止作业（共最多 24 项）。</li>
+<li>今日待办及跟进项（共最多 50 项），含日程时间与地点、作业与课程、日记待办和待办邮件摘要。</li>
+</ul>
+<p>关闭并保存后，新简报和更新仅在本机整理。已发送的资料无法撤回。</p>
+</div></section>
 </div>
 <section><h2><ico n="Bell"/>同步与提醒</h2>
 <button type="button" :disabled="syncing" @click="sync"><ico n="RefreshCw"/>{{syncing?'同步中…':'立即同步所有数据'}}</button>

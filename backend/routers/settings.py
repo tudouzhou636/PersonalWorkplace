@@ -57,6 +57,9 @@ def save(payload: Settings):
 def save_config(cfg, aliases=None):
     with cm.LOCK:
         prev = cm.config()
+        # An older settings client may omit this independent permission.
+        if 'ai_briefing' not in cfg.model_fields_set:
+            cfg.ai_briefing = prev.ai_briefing
         for key, url in [('canvas_token','canvas_url'), ('llm_key','llm_url')]:
             if getattr(cfg,key) == MASK:
                 if getattr(cfg,url) != getattr(prev,url):

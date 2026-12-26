@@ -1,5 +1,17 @@
 # 单机助手架构
 
+## 2026-12-26 · T04 离线演示与首页
+
+`demo.py` 独立启动 FastAPI，绑定随机端口的 127.0.0.1。生命周期内创建临时目录，按请求用 ContextVar 指定配置、SQLite 和日记状态的根目录，退出请求时恢复。普通工作台继续使用原 DATA。重置与请求处理共用一把异步锁，先完成新库初始化再切换并清理原演示目录。普通路由没有切换目录的入口。演示不启动桌面主程序、同步线程和提醒。
+
+示例按北京时间选最近的周三，周三 17 点起改用下一周。合成的课程变更通过原有事件逻辑生成，两段学习块各 45 分钟，分别与组会重叠、晚于新截止时间。课件预置页码与词项，运行时沿用知识库检索和引用定位。工作台只读预览复用主动重排计算并跳过课件引用查询。进入主动建议后生成带引用的正式草案，显式勾选确认时再校验快照并在事务内写入。离页清除未确认的选择和摘录。
+
+## 2026-12-26 · T02 排程与确认
+
+聊天和主动建议共用 `study.draft`，传入的日程和作业快照保持只读。先计算按截止时间排序的基线，再用相同的空档、每日额度和作业需求试排。每次只调整作业处理顺序，按确定的次数限制搜索，保证相同快照和时钟下 `feedback.verify` 与主动确认能复算相同方案。详见[工具契约](TOOL_SPECIFICATION.md)。
+
+主动重排仅把过晚或冲突、未完成且尚未开始的独立学习块作为移动候选。试排保留原时段占用，仅在安排对应替代段时返还原块的每日额度。确认时按勾选项复查旧时段、当前时间、完成和周重复状态，事务内暂时腾出要移动的时段，再与新增项一起复核每日上限、间隔和截止。选择子集后若额度不足，整批回滚。普通聊天和任务确认均复查当日额度，原有凭证、回执和冲突后重选规则保持不变。
+
 ## v1.9 现场调用图
 
 ```mermaid
@@ -28,7 +40,7 @@ flowchart TD
 - planner.js 调 agent.extract → assistant.call(body,day)，显式整理发送本篇日记全文，最多 30 条候选。勾选后 import_tasks 按标题和开始秒去重。另有旧 POST /api/agent → ask → call(text) 的 create_event 可直接 add，隔离此入口，禁作新编排的执行或降级路径。
 - chat.js confirmPlan → chat.confirm 用 BEGIN IMMEDIATE 读取原 turn，去重并校验 indexes，拒绝已 confirmed，study.insert_checked 复核开始时间、冲突、来源、待交状态和截止，写 schedule、必要的 study_blocks 与 confirmed 同事务，任一失败全部回滚。部分勾选也消费整份建议。删除对话保留已加入日程。schedule.update/delete 保留周重复单次与后续范围。
 - mail.preview_read / confirm_read 冻结账号、筛选和 UID，空选择不扩大，令牌单次、5 分钟、重启失效。仅未搜索收件箱的全量原箱操作补查未缓存未读。fetchers/mail.seen_batches 核 UIDVALIDITY，每批至多 200，仅改 Seen，逐批回读，只更新核实项。读信用 BODY.PEEK，未读按 coalesce(local_unread,unread)。Canvas 本地完成和平台提交分离，结果未知先查回执。
-- MorningBrief 打开或恢复触发，北京时间 08:00 起按 briefings.day 去重，重看复用，更新覆盖首轮，旧记录可一次补总结。compose/enrich 受独立 ai_briefing（默认开）控制，配置后可发送昨日日记节选、邮件摘要和日程待办，失败保留本地。scheduler.start 每 60 秒检查同步、20 秒提醒、600 秒邮件同步，reminders 用 notices 去重。关窗隐藏，托盘退出才结束，现有 jobs.shutdown(wait=False)、worker.join(4) 不保障任务恢复。
+- MorningBrief 打开或恢复触发，北京时间 08:00 起按 briefings.day 去重，重看复用，更新覆盖首轮，旧记录可一次补总结。compose/enrich 受独立 ai_briefing 控制。T03 源码默认关闭，保留以往保存的布尔值。先生成本地分组，授权且模型已配置时组装有限载荷，在调用前重读设置，撤权或模型、Canvas 连接配置发生变化则保留本地结果。详见[简报契约](TOOL_SPECIFICATION.md)。scheduler.start 每 60 秒检查同步、20 秒提醒、600 秒邮件同步，reminders 用 notices 去重。关窗隐藏，托盘退出才结束，现有 jobs.shutdown(wait=False)、worker.join(4) 不保障任务恢复。
 
 ## 目标图与最小切口（均为提案）
 

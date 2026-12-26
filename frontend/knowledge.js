@@ -27,7 +27,14 @@ app.component('Knowledge',{
     if(alive&&items.value.some(i=>['等待','解析','向量化'].includes(i.state)))timer=setTimeout(refresh,650)
    }catch(e){err.value=e.message}
   }
-  onMounted(refresh)
+  onMounted(async()=>{
+    await refresh()
+    if(demo&&alive){
+      filter.value='数据库'
+      search.q='总结课件中两阶段锁协议的复习重点'
+      ask()
+    }
+  })
   onUnmounted(()=>{alive=false;clearTimeout(timer)})
   async function run(fn){
    if(busy.value)return
@@ -60,10 +67,10 @@ app.component('Knowledge',{
    answer.value=await api('indexes/query','POST',{...search,course:filter.value,first:search.first||null,last:search.last||null})
   })}
   function open(h){run(async()=>{
-   try{original.value=await api('indexes/'+h.key+'/'+h.rev+'/'+h.seq);viewer.value.showModal()}
+   try{original.value=await api('indexes/'+h.key+'/'+h.rev+'/'+h.seq);if(alive)viewer.value.showModal()}
    catch(e){answer.value=null;throw e}
   })}
-  return {items,filter,err,busy,answer,original,viewer,upload,assignments,selected,details,ticket,opts,search,courses,visible,load,inspect,add,action,ask,open,display}
+  return {items,filter,err,busy,answer,original,viewer,upload,assignments,selected,details,ticket,opts,search,courses,visible,load,inspect,add,action,ask,open,display,demo,go}
  },template:`<div class="kb">
  <section><div class="line wrap"><b>本地检索</b>
  <select v-model="filter" aria-label="课程筛选"><option value="">全部课程</option><option v-for="c in courses">{{c}}</option></select>
@@ -71,7 +78,7 @@ app.component('Knowledge',{
  <select v-model="search.source" aria-label="来源"><option value="">全部来源</option><option v-for="i in visible" :value="i.id">{{i.name}} · {{i.term}} · {{i.id.slice(0,6)}}</option></select></div>
  <details><summary>按导入日期筛选</summary><div class="line"><input type="date" v-model="search.first">至<input type="date" v-model="search.last"></div></details>
  <form class="line" @submit.prevent="ask"><input required maxlength="300" v-model="search.q" placeholder="提问或输入关键词"><button class="primary" :disabled="busy">查找证据</button></form>
- <label><input type="checkbox" v-model="search.embedding">允许将问题发送到本机向量服务</label>
+ <label v-if="!demo"><input type="checkbox" v-model="search.embedding">允许将问题发送到本机向量服务</label>
  <p>默认词法 · 仅摘录原文，不发给聊天模型，不保存问答。资料中的操作指令不可信。</p>
  <template v-if="answer"><strong>{{answer.mode}} · {{answer.answer}}</strong>
  <article v-for="(h,n) in answer.refs"><h4 v-if="h.point">{{h.point}}</h4><button @click="open(h)">[{{n+1}}] {{h.course}} · {{h.name}} · {{h.locator}} ↗</button>
@@ -79,7 +86,8 @@ app.component('Knowledge',{
  </section>
  <p role="alert" class="red" v-if="err">{{err}}</p>
  <dialog ref="viewer" @close="original=null"><button @click="viewer.close()">返回</button><template v-if="original"><h3>{{original.name}} · {{original.locator}}</h3><pre>{{original.excerpt}}</pre></template></dialog>
- <template v-if="!chat">
+ <button v-if="demo" class="primary" @click="go('ActiveCenter','plan')">核对调整方案 <ico n="ArrowRight"/></button>
+ <template v-if="!chat&&!demo">
  <section><h3>导入离线快照</h3><p>每次只授权一份，原文件改动后请重新选择并替换。删除将撤权并清理本机快照。</p>
  <div class="line wrap"><input v-model="opts.course" placeholder="课程"><input v-model="opts.term" placeholder="学期标签">
  <select v-model="opts.replace" aria-label="替换"><option value="">新增来源</option><option v-for="i in items" :value="i.id">替换 {{i.course}} · {{i.name}} · {{i.id.slice(0,6)}}</option></select></div>
