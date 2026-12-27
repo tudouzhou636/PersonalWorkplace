@@ -13,11 +13,11 @@ function say(message){
   clearTimeout(timeout)
   timeout=setTimeout(()=>toast.value='',4600)
 }
-async function api(path,method='GET',body){
+async function api(path,method='GET',body,signal){
   const multipart=body instanceof FormData
   const headers={'X-Workspace':document.querySelector('meta[name=session]').content}
   if(!multipart)headers['Content-Type']='application/json'
-  const r=await fetch('/api/'+path,{method,headers,body:multipart?body:JSON.stringify(body)})
+  const r=await fetch('/api/'+path,{method,headers,body:multipart?body:JSON.stringify(body),signal})
   if(!r.ok)throw Object.assign(new Error((await r.json().catch(()=>({}))).detail||'操作失败，请检查本地服务'),{status:r.status})
   return r.json()
 }
@@ -32,9 +32,13 @@ window.saveBeforeExit=async()=>{
     window.exitReady=true
   }catch(e){say(e.message);window.exitReady=false}
 }
+const visitNumber=ref(0)
+const viewKey=computed(()=>page.value==='WorkspaceChat'?page.value:page.value+':'+visitNumber.value)
 async function go(k,payload=null){
   if(!Object.hasOwn(tabs,k))return
   if(flush)await flush()
+  // A second target in the same module must also run its mount-time navigation.
+  if(page.value===k&&payload!==null)visitNumber.value++
   jump.value=payload;page.value=k
   if(demo)toast.value=''
   await nextTick()
@@ -50,7 +54,7 @@ const app=Vue.createApp({setup(){
     try{await api('demo/reset','POST');location.reload()}
     catch(e){resetting.value=false;resetBox.value.close();say(e.message)}
   }
-  return {tabs,page,go,toast,dateText,demo,resetBox,resetDemo,resetting}
+  return {tabs,page,viewKey,go,toast,dateText,demo,resetBox,resetDemo,resetting}
 }})
 app.config.errorHandler=e=>{console.error(e);say(e.message)}
 app.component('ico',{props:['n'],setup(p){return ()=>{

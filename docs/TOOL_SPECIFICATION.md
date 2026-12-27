@@ -1,5 +1,35 @@
 # 工具契约与兼容层
 
+## T10 · 全局快捷搜索（源码）
+
+两个接口均要求本机 Host 和 `X-Workspace`，关键词随 POST 正文提交。去除两端空白后 `q` 为 1 至 160 个字符，空串、超长、未知字段或非法来源返回 422。结果为空时返回 `{"refs":[]}`。不创建对话、任务或模型请求。
+
+- `POST /api/search` 接受 `q` 和可选 `source`。默认 `workspace` 用 `library.search` 在 `ddl / schedule / notes / diary / f1 / tennis` 间轮取，也可单选上述任一类。只有显式选择 `mail` 才走 `mail.report` 的本机缓存。最多 24 条，字段为 `kind, key, title, detail`。演示将默认范围缩到 `ddl / schedule`，拒绝其他已知类别并返回 403。
+- `POST /api/search/knowledge` 仅接受 `q`，单独调用 `indexes.rank`，固定词法检索。仅返回最多 8 条 `kind, key, rev, seq, name, course, locator`，不返回原文。普通接口不接受 `knowledge`，两个接口都不接受 `embedding` 或 `share`。
+- 知识库列表显示前及显示期间重新核对来源状态与版本。打开原文走 `GET /api/indexes/{key}/{rev}/{seq}`，服务端复核来源身份、授权、解析器和版本，失效返回 410。客户端核验失败清除旧结果与原文。演示使用同一授权规则和独立临时库。
+
+## T08 · 任务轨迹与确认查询（源码）
+
+`GET /api/tasks/{tid}?cid=...`、会话最新任务、任务历史和同一请求的幂等返回共用任务视图。新增字段均向后兼容。
+
+- `timeline` 按提交顺序返回最近 64 条 `{state,at}`，时间为 Unix 秒。同一秒可发生多次变化。内部保存不重复记状态。已清理或升级前没有记录时返回空数组。
+- `steps[].phases` 按实际发生的阶段累计毫秒。调用为 `invoke_ms`，只读重试退避为 `retry_ms`，本地核验为 `verify_ms`。新步骤 `ms` 累加已计量阶段，模型选择与工具调用分别计步。缺少的阶段未计量，强退前未持久化的耗时不可还原。
+- 当前可恢复步骤仍看 `cursor` 和 `required`。通过授权和版本检查后，续跑起点的 `resumes` 加一。跳过原因 `skip_reason` 为已核验工具 `verified`、禁止恢复模型调用 `no_model`、前序失败 `dependency` 或用户取消 `cancelled`。恢复不会确认草案或继承模型共享。
+- 成功确认后可查 `receipt`，只返回原会话对应轮次的 `code=confirmed`、`at`、日程编号 `ids` 和合计 `minutes`。任务可因来源不全保持 `partial`。回执只证明当时的提交。清除恢复点保留原会话回执。确认 POST 仍返回勾选索引，重复确认仍为 409。回包未知时客户端只读查询并刷新会话。
+
+## T07 · 本地作业进度与计时
+
+普通应用和临时演示在 `/api/learning` 下共用以下路由。沿用 Host 和 X-Workspace。所有写入及原文定位带作业 ID `obj` 和详情返回的身份绑定值 `scope`。服务端重新检查账号、作业和块归属，不能通过参数选择账号。无自动模型工具入口。
+
+- `GET /api/learning?id=…` 读取本地估计、依据、累计实际、剩余、有效已排、已确认时段之外的缺口 gap、完整建议后的缺口 projected、学习块及已关联引用、当前计时。显式传 `materials=true` 时另查同课已授权页。作业要求与提交继续使用原有 `/api/ddl/details`。本地读取不签发排程确认令牌。
+- `POST /page` 的 ref 为 id、rev、seq，返回当前授权版本的名称、页码或段落和原文。来源失效返回 410。`POST /link` 传 event 和至多八个 refs，整批校验后替换关联，空列表移除，错误整批回滚。不会将原文写入日程、记忆或聊天。
+- `GET /blocks` 返回可用的事件到作业映射与未结束计时。`POST /clock` 接收 event、session、action，可选 minutes。start 用详情中上次会话 ID，首次为空，后续操作用本次会话 ID。pause、resume、finish、discard 均检查状态。finish 可传本次实际总分钟，重启待核对时必填。会话关闭后重放 finish 不重复入账，新会话开始后旧 ID 返回 409。作业从同步列表消失时，原身份仍可核对并关闭计时，不返回资料和学习块。
+- `POST /correct` 传 expected 和 actual，按原值校验后覆盖累计分钟，null 表示未知。计时尚未结束时不能修正。原 `POST /api/active/hours` 仍要求规则授权，支持 expected，未提交的字段保持原值。计时和手工录入共用同一作业累计值，范围 0–10000 分钟。
+
+## T06 · 知识库查询（源码）
+
+`POST /api/indexes/query` 的请求、响应、授权和评分不变。每次请求仅排序一次，按原来源配额筛选，检查当前授权版本及摘录后组装引用，达到 k 条即返回。没有增加服务端跨查询缓存或可由客户端指定的实验策略。向量离线、维度异常或版本不一致时沿用词法降级。FTS5、RRF、模拟向量和原排序策略的对照仅见[离线评测](RETRIEVAL_BENCHMARK.md)。
+
 ## T04 · 工作台与演示（源码）
 
 - `GET /api/dashboard` 保留七日日程、DDL、今日计数、日记状态和同步信息。新增 `review` 和 `mail`。规则未启用、正在关闭或绑定不符时不显示订阅内容和回执。只读查询不扫描订阅、不生成或置换确认令牌。

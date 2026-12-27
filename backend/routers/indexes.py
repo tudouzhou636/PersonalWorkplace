@@ -4,7 +4,7 @@ import io
 import re
 import uuid
 from array import array
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Literal
 
@@ -194,6 +194,10 @@ def summary_point(excerpt,topic,words):
 
 
 def rank(query):
+    return _rank(query,_retrieve)
+
+
+def _rank(query,retrieve):
     validate_canvas()
     sql="""SELECT id,name,course,term,rev,model,version,dim FROM kb_sources
            WHERE allowed=1 AND state='就绪' AND parser=?"""
@@ -232,7 +236,23 @@ def rank(query):
                 mode='混合 · 词法 + 余弦'
             except Exception:
                 mode='词法 · 服务离线、超时或维度异常'
-    candidates=[]
+    refs=retrieve(docs,needle,words,vector,overview,query.k)
+    return _answer(mode,topic,words,refs)
+
+
+@dataclass(slots=True)
+class _Match:
+    score:float
+    doc:dict
+    seq:int
+    locator:str
+    text:str
+    coverage:float
+    cosine:float
+    exact:bool
+
+
+def _scan(docs,needle,words,vector,overview):
     with db() as c:
         for d in docs:
             for r in c.execute("""SELECT seq,locator,excerpt,terms,vector FROM kb_chunks
@@ -247,25 +267,46 @@ def rank(query):
                     continue
                 priority=int(overview and bool(re.search('重点|复习|掌握|key point',text,re.I)))
                 score=round(coverage+exact+.85*max(0,cosine)+priority,4)
-                hit=Hit('knowledge',d['id'],d['rev'],r['locator'],text,score)
-                candidates.append(dict(**asdict(hit),name=d['name'],course=d['course'],seq=r['seq'],
-                                       reason=f'覆盖 {coverage:.0%} · 余弦 {cosine:.2f}'+(' · 精确' if exact else '')))
+                yield _Match(score,d,r['seq'],r['locator'],text,coverage,cosine,exact)
+
+
+def _cite(m):
+    d=m.doc
+    hit=Hit('knowledge',d['id'],d['rev'],m.locator,m.text,m.score)
+    return dict(**asdict(hit),name=d['name'],course=d['course'],seq=m.seq,
+                reason=f'覆盖 {m.coverage:.0%} · 余弦 {m.cosine:.2f}'+(' · 精确' if m.exact else ''))
+
+
+def _retrieve(docs,needle,words,vector,overview,k):
+    matches=_scan(docs,needle,words,vector,overview)
+    return _select(sorted(matches,key=lambda m:-m.score),k)
+
+
+def _select(ordered,k):
+    # Keep the same stable order in all quota rounds. Only materialize selected
+    # citations, after rereading the authorized version and its exact excerpt.
     refs=[]
     seen=set()
     counts={}
     budget=3000
     for limit in (1,2,8):
-        for h in sorted(candidates,key=lambda x:-x['score']):
-            key=h['key']
-            text=h['excerpt']
-            if len(refs)>=query.k or counts.get(key,0)>=limit or text in seen or len(text)>budget:
+        for m in ordered:
+            key=m.doc['id']
+            text=m.text
+            if counts.get(key,0)>=limit or text in seen or len(text)>budget:
                 continue
-            if locate(key,h['rev'],h['seq'])['excerpt']!=text:
+            if locate(key,m.doc['rev'],m.seq)['excerpt']!=text:
                 raise HTTPException(410,gone)
             counts[key]=counts.get(key,0)+1
             seen.add(text)
-            refs.append(h)
+            refs.append(_cite(m))
             budget-=len(text)
+            if len(refs)>=k:
+                return refs
+    return refs
+
+
+def _answer(mode,topic,words,refs):
     answer='证据不足，未找到可核对的资料'
     if topic and not refs:
         answer+='。如需浏览全部主题，请选定课程或来源，另行查询「整课概览」。'

@@ -17,13 +17,26 @@ app.component('Assignments',{setup(){
   const state=a=>a.submitted?'已提交':a.local==='ignore'?'已忽略':a.local?'本地完成':'待提交'
   const visible=computed(()=>list.value.filter(a=>filter.value==='全部'||state(a)===filter.value))
   const upload=ref(null),detail=ref(null)
-  onMounted(async()=>{await refresh();if(jump.value)detail.value=list.value.find(a=>a.id===jump.value)})
-  return {visible,act,filter,state,refresh,display,busy,countdown,clock,upload,detail}
+  const focusId=jump.value?.focus
+  onMounted(async()=>{
+    const target=jump.value
+    await refresh()
+    if(focusId){
+      // A quick search opens the cached row only. Details require a separate click.
+      const found=list.value.find(a=>a.id===focusId)
+      if(!found)return say('作业已变化，请重新搜索')
+      filter.value=state(found)
+      await nextTick()
+      document.querySelector('.assignment.quickTarget')?.focus()
+    }else if(target)detail.value=list.value.find(a=>a.id===target)
+  })
+  return {visible,act,filter,state,refresh,display,busy,countdown,clock,upload,detail,focusId}
 },template:`
 <div class="line wrap"><button v-for="s in ['待提交','已提交','本地完成','已忽略','全部']" :class="{active:s===filter}" @click="filter=s">{{s}}</button>
 <div class="grow"></div><button :disabled="busy" @click="refresh(true)"><ico n="RefreshCw"/>同步作业</button></div>
 <section v-if="!visible.length" class="empty"><ico n="GraduationCap"/><h3>暂无{{filter==='全部'?'':filter}}作业</h3>在工作台设置中填写 Canvas 令牌后同步。</section>
-<section v-for="a in visible" :key="a.id" class="line clickable assignment" @click="detail=a">
+<section v-for="a in visible" :key="a.id" class="line clickable assignment" :class="{quickTarget:a.id===focusId}"
+ :tabindex="a.id===focusId?-1:null" @click="detail=a">
 <div class="grow"><p>{{a.course}} · {{state(a)}}</p><h3>{{a.title}}</h3>{{a.due?display(a.due):''}} <button class="detailsLink" @click.stop="detail=a">查看详情 ›</button></div>
 <b :class="{red:a.due&&a.due*1000-clock<86400000&&state(a)==='待提交'}">{{countdown(a.due)}}</b>
 <template v-if="!a.submitted"><button v-if="a.local" @click.stop="act(a.id,'')">恢复</button>
@@ -77,6 +90,18 @@ function encodeEvent(e){
 }
 app.component('Planner',{setup(){
   const date=ref(jump.value?.date||today.value), events=ref([]), calendar=ref(true), draft=ref(null)
+  const studies=ref({events:{}}),learning=ref(),studyDialog=ref()
+  let alive=true
+  async function loadStudies(){
+    const result=await api('learning/blocks')
+    if(alive)studies.value=result
+  }
+  async function review(obj,event){
+    learning.value={obj,event}
+    await nextTick()
+    if(alive)studyDialog.value.showModal()
+  }
+  onUnmounted(()=>{alive=false})
   const duration=ref(60),weekly=ref(false),scope=ref('single'),saving=ref(false)
   const firstDay=computed(()=>draft.value?.start.slice(0,10)||'')
   const weekLabel=d=>d?'每周'+'日一二三四五六'[weekday(d)]:'每周'
@@ -114,7 +139,7 @@ app.component('Planner',{setup(){
   }
   const onDay=d=>events.value.filter(e=>dayOf(e.start)<=d&&dayOf(e.end-1)>=d)
   const shown=computed(()=>calendar.value?onDay(date.value):events.value.filter(e=>dayOf(e.end)>=date.value))
-  async function fetchEvents(){events.value=await api('schedule')}
+  async function fetchEvents(){events.value=await api('schedule');if(alive)await loadStudies()}
   function edit(e){
     scope.value='single'
     weekly.value=!!e?.series
@@ -145,13 +170,31 @@ app.component('Planner',{setup(){
       draft.value=null;await fetchEvents()
     }finally{saving.value=false}
   }
-  onMounted(async()=>{await fetchEvents();if(jump.value==='add')edit();else if(typeof jump.value==='number'){const found=events.value.find(e=>e.id===jump.value);if(found)edit(found);else say('日程已删除')}})
-  return {date,select,days,month,move,calendar,today,onDay,shown,edit,draft,commit,remove,display,encodeEvent,duration,recalcEnd,recalcDuration,reminders,weekly,scope,firstDay,repeatInfo,weekLabel,saving}
+  onMounted(async()=>{
+    const target=jump.value
+    await fetchEvents()
+    if(!alive)return
+    if(target==='add')edit()
+    else if(target?.study)review(target.study)
+    else if(typeof target==='number'){
+      const found=events.value.find(e=>e.id===target)
+      if(found){select(dayOf(found.start));edit(found)}else say('日程已删除')
+    }
+  })
+  return {date,select,days,month,move,calendar,today,onDay,shown,edit,draft,commit,remove,display,encodeEvent,duration,recalcEnd,recalcDuration,reminders,weekly,scope,firstDay,repeatInfo,weekLabel,saving,
+          studies,learning,studyDialog,review,loadStudies,demo,go}
 },template:`
 <div class="line wrap"><button :class="{active:calendar}" @click="calendar=true">月历</button><button :class="{active:!calendar}" @click="calendar=false">列表</button>
 <div><input type="date" aria-label="查看日期" :value="date" @change="select($event.target.value);$event.target.value=date"></div>
 <button @click="select(today)">今天</button><div class="grow"></div>
 <button class="primary" @click="edit()"><ico n="Plus"/>新建日程</button></div>
+<div class="homeReceipt" v-if="studies.open"><span class="grow">学习块 #{{studies.open.event}} · {{studies.open.phase==='review'?'上次计时未结束，待核对':studies.open.phase==='paused'?'已暂停':'正在计时'}}</span>
+<button @click="review(studies.open.obj,studies.open.event)">核对计时</button></div>
+<dialog ref="studyDialog" class="hwDetails" @close="learning=null">
+<template v-if="learning">
+<div class="line wrap"><b class="grow">学习块与计时</b><button v-if="!demo" @click="go('Assignments',learning.obj)">作业详情</button><button @click="studyDialog.close()">关闭</button></div>
+<learning-panel :key="learning.obj" :obj="learning.obj" :event="learning.event" @changed="loadStudies"></learning-panel>
+</template></dialog>
 <div class="planning" :class="{split:calendar}">
 <section v-if="calendar"><h2><button @click="move(-1)">‹</button>{{month}}<button @click="move(1)">›</button></h2>
 <div class="week"><small v-for="n in '一二三四五六日'">{{n}}</small>
@@ -162,9 +205,11 @@ app.component('Planner',{setup(){
 <div class="line eventRow" v-for="e in shown" :key="e.id"><input type="checkbox" :aria-label="e.title+' 已完成'" :checked="e.done" @change="commit({...encodeEvent(e),done:!e.done})">
 <div class="grow clickable" @click="edit(e)"><h3 :class="{done:e.done}">{{e.title}}</h3><p>{{display(e.start)}} – {{display(e.end)}} · {{e.category}}<span class="repeatFlag" v-if="e.series" :title="'重复至 '+e.weekly_until">↻ {{weekLabel(e.slot)}}</span></p>
 <p class="place" v-if="e.location"><ico n="MapPin"/>{{e.location}}</p></div>
+<button v-if="studies.events[e.id]" @click="review(studies.events[e.id],e.id)">学习计时</button>
 <span v-if="e.done" class="done-badge"><ico n="Check"/>已完成</span><button @click="edit(e)">编辑</button></div></section></div>
 <div v-if="draft" class="overlay"><section class="eventDialog" role="dialog" aria-modal="true" aria-labelledby="eventTitle"><form @submit.prevent="commit(draft)">
 <h2 id="eventTitle">{{draft.id?'编辑':'新建'}}日程</h2>
+<button type="button" v-if="studies.events[draft.id]" @click="review(studies.events[draft.id],draft.id)">学习块与计时</button>
 <label>标题<input required v-model="draft.title" maxlength="250"></label>
 <div class="two"><label>开始时间<input required type="datetime-local" :value="draft.start" @input="draft.start=$event.target.value;recalcEnd()"></label>
 <label>结束时间<input required type="datetime-local" :value="draft.end" @input="draft.end=$event.target.value;recalcDuration()"></label></div>

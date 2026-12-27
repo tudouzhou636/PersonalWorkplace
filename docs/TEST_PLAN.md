@@ -1,5 +1,102 @@
 # 分阶段验收矩阵
 
+## 2026-12-27 · v2.7-rc1 整体验收
+
+先检查临时 DATA、还原清理和外部替身，按 [开发约定](../AGENTS.md) 跑全量。改前 196/196。新增版本断言先在旧源码副本失败，更新后 197/197，前端语法检查通过。按[本轮报告](FINAL_ACCEPTANCE.md)复跑排程、检索、Agent 及演示，用临时合成库验证 WAL 升级与回退。
+
+构建仅从独立白名单副本执行。空目录隐藏启动候选 `--self-test`，核对退出码、首行版本和 Ctrl+K 标记，移出旧标记后同库重启。另在全新目录验 ZIP 路径、CRC、逐项哈希及 Windows 版本，解压再执行自检。以上通过。严禁从产生了自检数据的目录回打 ZIP。真实输入法、系统 DPI 和个人安装升级留给人工验证。
+
+## 2026-12-27 · T10 全局快捷搜索
+
+按 [AGENTS.md](../AGENTS.md) 核对临时目录和清理逻辑后从源码根运行。新增 `tests/test_quick_search.py` 复用临时 DATA 和 TestClient，在启动应用前切换目录，阻断真实网络，给模型、向量及作业详情读取设置失败替身。改前全量 191/191，先运行 5 项新增用例均因缺少接口而失败。改后新增 5/5、相关专项 61/61、全量 196/196。原脚本 22/22 已计入全量，Agent 场景 10/10，未授权日程写入 0。
+
+~~~powershell
+& $python -B -m unittest discover -s tests -v -k test_quick_search -k test_integration -k test_retrieval -k test_chat -k test_learning -k test_mail
+& $python -B -m unittest discover -s tests -v
+& $python -B -X utf8 eval_agent.py
+& $python -B -X utf8 eval_agent_cases.py --compare docs/agent-t08.json
+node --check frontend/app.js
+node --check frontend/planner.js
+node --check frontend/search.js
+~~~
+
+- 接口覆盖分类轮取、24 条上限、空结果、非法参数、Host 和会话头、工作台与邮件分离、知识库摘要字段限制、停用再授权、旧版定位 410、撤权删除、Canvas 归属不符和演示隔离。
+- 浏览器用两个页面和合成数据验证。按 Ctrl+K，输入无匹配词后按 Enter 不跳转，方向键首尾循环。模拟合成输入时不查询、不误选，结束后可正常检索。作业只定位本机记录，日程页重复跳转可打开编辑框，弹窗内不会叠加搜索。覆盖随手记预览、邮件、日记和编辑器快捷键。
+- 延迟请求后改词、切页或触发 pagehide，旧结果不回填，已加载会话的草稿保留。另一页面停用资料后预览清空，在点击旧引用前撤权则拒绝打开。演示只能选合成来源。760 × 620 无横向溢出，无页面异常和外部请求，模型、向量、在线详情、任务和对话轮次新增均为 0。
+- 验证脚本（本地工作区） 与 浏览器步骤（本地工作区） 在本工作区用已有 Playwright 和无头 Edge 复跑。读取聊天历史的 GET 不作为创建任务计数，另查数据库确认无新增。README 的 29 处本地链接或锚点及 7 张表通过检查。
+
+未验证实际中文输入法候选窗、原生 WebView2 快捷键、真实账号或正式安装。现有 FastAPI TestClient 的 httpx 适配层仍有弃用提示。
+
+## 2026-12-27 · T09 README 首屏与演示核对
+
+只改文档。先检查各测试的临时目录、DATA 还原和外部服务替身，再从源码根目录按 [AGENTS.md](../AGENTS.md) 设置解释器。改前和改后全量均为 191/191，以下专项 57/57，原 Agent 回归 22/22 已计入全量。
+
+~~~powershell
+& $python -B -m unittest discover -s tests -v -k test_integration -k test_feedback -k test_reliability -k test_agent_cases -k test_eval_retrieval -k test_eval_study
+& $python -B -m unittest discover -s tests -v
+~~~
+
+- 先对旧 README 检查启动入口、演示路线、三张图、实测数据和验证范围，五项均有缺失。改后用 Markdown 解析器检查 37 个标题、28 处本地链接或锚点、7 张表及旧手册章节。无头 Edge 加载本机 VS Code 的 Mermaid 预览模块，架构图与两张时序图均成功渲染。未在线访问历史下载或 GitHub 渲染页。
+- 在临时 DATA 中走 `demo.py` 的回环服务，浏览器只放行本地请求。按 README 打开第 2、3 页，核对草案缺口为 0，插入会议再确认得到 409，重排后勾选一项返回 200。核对回执，填入实际 35 分钟后剩余 55 分钟。确认重置后回执消失，正常退出后临时库已清理。90 秒为讲解节奏，未计量新用户操作时长。
+- 逐条复跑 [README 实测命令](../README.md#实测与复现)。排程按时排满 383 → 386 份，缺口 5,025 → 4,985 分钟，均无违规。检索独立集词法 Recall@5 为 22/30，误报 2/10，万块常见词 P95 本次为 115.569 → 89.882 毫秒。Agent 改前报告 8/10，当前复跑 10/10，恢复 2/2，未授权写入 0，P95 本次为 1874.4 毫秒。README 保留各原始对照报告的同轮时延。
+
+复核脚本、预览和汇总在工作区 `work/todo-T09-20261227/`。使用现有依赖，未联网安装新环境。未调用真实服务、用户数据或桌面主程序，未构建发布物。
+
+## 2026-12-27 · T08 任务可靠性与离线评测
+
+按 [AGENTS.md](../AGENTS.md) 从源码目录运行。复用 `test_tasks.Tasks.setUp`，在创建应用前切至临时 DATA 并注册还原，合成作业、日程和邮件，模拟模型与 Canvas。退出子进程先指定同一临时目录。无真实同步或账号访问。
+
+~~~powershell
+& $python -B -m unittest discover -s tests -v -k test_agent_cases -k test_reliability -k test_tasks -k test_feedback
+& $python -B -m unittest discover -s tests -v
+& $python -B -X utf8 eval_agent.py
+& $python -B -X utf8 eval_agent_cases.py --compare docs/agent-baseline.json
+node --check frontend/chat.js
+~~~
+
+改前 180/180。新增验收先复现缺少回执、跳过原因和轨迹，另以模拟停止消息复现错误内容透传。改后专项 48/48、全量 191/191，原脚本 22/22 已计入全量。新脚本 10/10，见[两版报告与指标口径](AGENT_BENCHMARK.md)。
+
+- 首次读取超时，重试调用中子进程退出 19。重新初始化后恢复点在第 3 步，缺少授权返回 403 且状态不变。授权后仅执行 read 和 study，四步尝试次数为 1、1、3、1。无自动确认。
+- 并发确认得到 200 与 409，只新增一组记录。重排没有虚假成功，清理后仍能取回原轮次回执，跨会话请求被拒绝。未知异常只留错误码。检查日志字段及报告无合成正文、推理与凭据标记。写入再删除的故障注入计为两次，报告拒绝混用不同套件。
+- 临时 WAL 老库快照、故障注入后回滚、重复初始化、完整性、外键检查、还原旧快照至独立库文件均通过。反复转换状态只保留最近 64 条，二次清理返回 0。
+- JS 语法和无头 Edge 通过。用临时验证脚本（本地工作区）启动回环测试应用，丢弃服务器已提交的确认响应。确认 POST 一次，按任务查询一次，页面显示回执、阶段和恢复记录。760 × 620 无横向溢出、页面异常或外部请求。
+
+调试时修复了重试计时重复加锁、确认更新时间与清理时钟不一致。合成日报查询与邮件日期已对齐，浏览器测试按实际任务时间判断草案是否过期。FastAPI 测试客户端仍提示 httpx 适配层弃用警告，未变更依赖。未验证真实模型质量、外部服务、用户库升级或原生桌面。
+
+## 2026-12-26 · T07 作业资料、学习块和实际耗时
+
+从源码目录按 [AGENTS.md](../AGENTS.md) 设置解释器。新测试先将 DATA 指向临时目录并注册恢复，再创建应用，阻断外联、聊天和向量调用。异常退出子进程也先指定临时库，使用合成身份与固定北京时间。
+
+```powershell
+& $python -B -m unittest discover -s tests -p test_learning.py -v
+& $python -B -m unittest discover -s tests -v -k test_active -k test_study -k test_integration -k test_retrieval -k test_learning -k test_chat -k test_app
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+foreach ($file in @('active','details','knowledge','planner')) { node --check "frontend/$file.js" }
+```
+
+新增 9 项，专项 78/78，全量 180/180，Agent 脚本 22/22（全量子集），四个 JS 文件语法通过。全量首轮出现 `test_tasks.Tasks.test_limits` 预期 timeout 得到 loop。Windows 单调时钟分辨率 15.625 毫秒，原替身只等 10 毫秒。仅延长该超时分支的模拟等待，原断言连续 5 次通过，再跑全量通过。
+
+- 来源与进度。前 101 页仅有干扰词，第 102 页定位成功。核验当前身份、课程路径与同名课程、材料开关、手动查页、关联更新、无效混选整批拒绝、停用换版撤权后不可读、无聊天与记忆写入。需求 120 分钟、有效学习块 60 分钟时，尚未安排 60 分钟。
+- 实际投入。暂停期间不计入，重复和并发结束不重复累计，旧会话不能结束新会话。40 秒加 20 秒合为 1 分钟。手填覆盖累计值，完成状态不补时，样本不足按默认估计，同课三份正数样本 15、45、90 分钟取 45。作业从同步列表消失后仍可关闭原身份的计时。
+- 中断与迁移。单独子进程写入开始状态后以 42 退出。模拟三小时后重启，实际值仍未知，核对 15 分钟并重复结束仍为 15。暂停重启保持暂停。用含未检查点 WAL 的模拟旧库执行 SQLite backup，注入迁移末尾异常并核对回滚，重复升级后保留两条块关联与原实际 17 分钟。检查完整性、外键及向独立库还原旧快照后的读写，见[数据库设计](DATABASE_DESIGN.md)。
+- 仅放行本机同源页面的无头 Edge，760×620 演示与普通临时库均通过。普通详情使用合成 Canvas 响应，核对键盘查页、关联第 2 页、暂停离页恢复、结束录入 12 分钟、修正为 9 分钟、刷新和重启核对必填。T04 既有浏览器主线也通过。脚本保留于工作区 `work/todo-T07-20261226/`。未测真实账号、原生桌面、外部模型或实际安装升级。
+
+## 2026-12-26 · T06 检索评测与性能
+
+按 [AGENTS.md](../AGENTS.md) 选择解释器。评测先隔离 DATA 并核对数据库路径，使用合成资料、固定向量替身和临时 FTS5 表，阻断外联。具体环境、题集、分子分母、失败编号、异常轮次与复现实验见[检索报告](RETRIEVAL_BENCHMARK.md)。
+
+```powershell
+& $python -B eval_retrieval.py --split dev
+& $python -B eval_retrieval.py --scale 10000
+& $python -B eval_retrieval.py --split all
+& $python -B -m unittest discover -s tests -v -k test_eval_retrieval -k test_retrieval -k test_integration
+& $python -B -m unittest discover -s tests -v
+& $python -B eval_agent.py
+```
+
+先写题集和失败用例，再测改前基线。新增 7 项测试，覆盖 60 题拆分和标注回读、漏引及误引计数、临时库恢复、只生成入选引用、去重与配额及预算、回读前撤权、过滤与降级。改前开发集两条路径的完整输出摘要与复现基线相同。改后七种方法均无跨范围或撤权命中。专项 29/29、全量 171/171、Agent 脚本 22/22（全量子集）。这些测试核验行为与统计口径，保留报告中的真实失败题号。
+
 ## 2026-12-26 · T05 排程算法对照
 
 按 [AGENTS.md](../AGENTS.md) 设置解释器，使用合成输入。新脚本只在内存运行，不启动应用，不访问个人数据。全量测试沿用临时 DATA 和外部服务替身。

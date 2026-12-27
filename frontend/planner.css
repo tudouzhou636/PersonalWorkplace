@@ -9,6 +9,18 @@
 .planning .week button{padding-inline:2px}
 .planning .eventRow{padding:12px 0;border-top:1px solid #edf1f3;margin:0}
 .eventRow>input,.place svg{flex:none}
+.eventRow{flex-wrap:wrap}.eventRow>.grow{min-width:120px;overflow-wrap:anywhere}
+.learning{border:1px solid var(--border);border-radius:14px;padding:16px;margin:16px 0;overflow-wrap:anywhere}
+.learning .line{margin:9px 0;gap:8px}.learning>.line:first-child{margin-top:0}
+.learnStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.learnStats div{border-radius:10px;background:#f0f7f6;color:#466063;padding:10px 12px;font-size:13px}
+.learnStats b{display:block;color:#105c56;font-size:17px;font-variant-numeric:tabular-nums}
+.learning p{line-height:1.7;margin:8px 0}.learning button{white-space:normal}
+.learning summary{cursor:pointer;color:#09695d}.learning details{margin:12px 0}
+.learning input[type=number]{width:140px;margin-left:6px}.learning select{width:100%;margin-bottom:10px}
+.learning .learnNotice{color:#116354}.learnClock{background:#fff7e9;padding:12px;border-radius:10px;font-variant-numeric:tabular-nums}
+.kbDialog pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:800px){.learnStats{grid-template-columns:repeat(2,minmax(0,1fr))}.learning{padding:10px}}
 .eventRow .place{display:flex;gap:4px;align-items:center;color:var(--accent);margin-top:3px}
 .place svg{width:14px;height:14px}
 .eventDialog .two label{margin:0;min-width:0}

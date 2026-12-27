@@ -148,7 +148,9 @@ class Tasks(unittest.TestCase):
                 (Limits(rounds=1),'budget'),(Limits(tools=0),'budget'),(Limits(tokens=1),'budget'),
                 (Limits(model_timeout=.001),'timeout'),(Limits(),'loop')]):
             def model(*a,**kw):
-                time.sleep(.01)
+                # On Windows a 10 ms sleep can fit within one GetTickCount64 tick.
+                tick=time.get_clock_info('monotonic').resolution
+                time.sleep(max(.01,2*tick) if reason=='timeout' else .01)
                 out=calls(('mail_search',{}))
                 out['tool_calls'][0]['id']=str(self.model.call_count)
                 return out

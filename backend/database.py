@@ -105,6 +105,18 @@ def migrate_tasks(c):
         raise RuntimeError('数据库关联校验失败')
     if 'checkpoint' not in {r[1] for r in c.execute('PRAGMA table_info(tasks)')}:
         c.execute('ALTER TABLE tasks ADD COLUMN checkpoint BLOB')
+    if 'timeline' not in {r[1] for r in c.execute('PRAGMA table_info(tasks)')}:
+        c.execute("ALTER TABLE tasks ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'")
+    # Include startup interruption and revocations as well as worker transitions.
+    # The trigger participates in the caller's transaction (including savepoints).
+    c.execute("""CREATE TRIGGER IF NOT EXISTS task_transition AFTER UPDATE OF state ON tasks
+                 WHEN OLD.state != NEW.state BEGIN
+                 UPDATE tasks SET timeline=json_insert(
+                     CASE WHEN json_array_length(OLD.timeline)>=64
+                          THEN json_remove(OLD.timeline,'$[0]') ELSE OLD.timeline END,
+                     '$[#]',json_object('state',NEW.state,'at',unixepoch()))
+                 WHERE id=NEW.id;
+                 END""")
     # Additive module, independent of the task schema version.
     c.execute('''CREATE TABLE IF NOT EXISTS memory_policy(
         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER, extract INTEGER, sharing INTEGER)''')
@@ -127,11 +139,47 @@ def migrate_tasks(c):
     c.execute("UPDATE kb_sources SET state='中断',note='请重试' WHERE state IN ('等待','解析','向量化')")
     from .agent.active import migrate
     migrate(c)
+    migrate_learning(c)
     c.execute('PRAGMA user_version=2')
     cleanup_tasks(c,stamp(now())-7*86400)
     c.execute("UPDATE tasks SET state='interrupted',revision=revision+1 WHERE state IN ('queued','running','paused','needs_input')")
 
+def bind_study(c,cfg):
+    from .routers.materials import _identity
+    c.execute('INSERT OR REPLACE INTO study_accounts VALUES(?,?)',(cfg.canvas_url,_identity(cfg).hex()))
+
+
+def migrate_learning(c):
+    from .routers.materials import _identity
+    cfg=cm.config()
+    c.execute('CREATE TABLE IF NOT EXISTS study_accounts(source TEXT PRIMARY KEY,owner TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO study_accounts VALUES(?,?)',(cfg.canvas_url,_identity(cfg).hex()))
+    c.execute('CREATE TABLE IF NOT EXISTS study_owners(event_id INTEGER PRIMARY KEY,owner TEXT NOT NULL)')
+    c.execute('''INSERT OR IGNORE INTO study_owners
+                 SELECT b.event_id,a.owner FROM study_blocks b JOIN ddl d ON d.id=b.assignment
+                 JOIN study_accounts a ON a.source=d.source''')
+    c.execute('''CREATE TRIGGER IF NOT EXISTS study_bind AFTER INSERT ON study_blocks BEGIN
+                 INSERT INTO study_owners SELECT NEW.event_id,a.owner FROM ddl d
+                 JOIN study_accounts a ON a.source=d.source WHERE d.id=NEW.assignment;
+                 END''')
+    c.execute('''CREATE TABLE IF NOT EXISTS study_refs(
+                 event_id INTEGER,source TEXT,rev INTEGER,seq INTEGER,
+                 PRIMARY KEY(event_id,source,rev,seq))''')
+    c.execute('CREATE INDEX IF NOT EXISTS study_ref_source ON study_refs(source,seq)')
+    c.execute('''CREATE TRIGGER IF NOT EXISTS study_unlink AFTER DELETE ON kb_chunks BEGIN
+                 DELETE FROM study_refs WHERE source=OLD.source AND seq=OLD.seq;
+                 END''')
+    c.execute('''CREATE TABLE IF NOT EXISTS study_timers(
+                 owner TEXT NOT NULL,obj TEXT NOT NULL,event_id INTEGER NOT NULL,session TEXT NOT NULL,
+                 phase TEXT NOT NULL CHECK(phase IN ('running','paused','review','closed')),
+                 started INTEGER NOT NULL,elapsed INTEGER NOT NULL,carry INTEGER NOT NULL,
+                 PRIMARY KEY(owner,obj))''')
+    c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS study_open ON study_timers(owner) WHERE phase!='closed'""")
+    # Never post downtime as measured work. Keep the last running anchor for review.
+    c.execute("UPDATE study_timers SET phase='review' WHERE phase='running'")
+
+
 def cleanup_tasks(c,before,cid=None):
-    return c.execute("""UPDATE tasks SET checkpoint=NULL,steps='[]',revision=revision+1
+    return c.execute("""UPDATE tasks SET checkpoint=NULL,steps='[]',timeline='[]',revision=revision+1
         WHERE updated<=? AND (? IS NULL OR chat=?) AND state IN ('failed','partial','interrupted','cancelled','succeeded')
-        AND (checkpoint IS NOT NULL OR steps!='[]')""",(before,cid,cid)).rowcount
+        AND (checkpoint IS NOT NULL OR steps!='[]' OR timeline!='[]')""",(before,cid,cid)).rowcount

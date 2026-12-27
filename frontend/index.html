@@ -9,13 +9,13 @@
 <div class="brand"><b><ico n="Layers" ></ico></b>Personal<br>Workspace</div>
 <small>工作空间</small>
 <button v-for="(tab,key) in tabs" :class="{active:page===key}" @click="go(key)"><ico :n="tab[0]"></ico>{{tab[1]}}</button>
-<footer><i></i> {{demo?'合成数据':'本地工作台'}} <span>v2.6</span></footer>
+<footer><i></i> {{demo?'合成数据':'本地工作台'}} <span>v2.7-rc1</span></footer>
 </aside>
 <main>
 <header class="line wrap"><h1 tabindex="-1">{{tabs[page][1]}}</h1>
 <template v-if="demo"><strong class="demoLabel">离线演示 · 合成数据</strong><button @click="resetBox.showModal()"><ico n="RotateCcw"></ico>重置演示</button></template>
-<div class="grow"></div><span>{{dateText}}</span></header>
-<keep-alive include="WorkspaceChat"><component :is="page" :key="page" @go="go"></component></keep-alive>
+<div class="grow"></div><quick-search></quick-search><span>{{dateText}}</span></header>
+<keep-alive include="WorkspaceChat"><component :is="page" :key="viewKey" @go="go"></component></keep-alive>
 </main>
 <morning-brief v-if="!demo"></morning-brief>
 <dialog v-if="demo" ref="resetBox" class="demoReset" aria-labelledby="resetTitle">
@@ -42,5 +42,6 @@
 <script src="/ui/knowledge.js"></script>
 <script src="/ui/chat.js"></script><link rel="stylesheet" href="/ui/chat.css">
 <script src="/ui/mail.js"></script><link rel="stylesheet" href="/ui/mail.css">
+<script src="/ui/search.js"></script><link rel="stylesheet" href="/ui/search.css">
 <script src="/ui/start.js"></script></body></html>
 

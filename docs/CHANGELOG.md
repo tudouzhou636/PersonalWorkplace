@@ -1,10 +1,39 @@
 # 变更记录
 
-## 2026-12-26 · v2.6 Windows x64 候选验收
+## 2026-12-27 · v2.7-rc1 Windows 候选
 
-合并 T01–T05，更新工作台、检索、学习排程与简报授权。离线演示运行 python -B demo.py。发布副本回归 164/164，独立目录 EXE --self-test 退出 0，首行 OK v2.6。未测试真实账号或外部服务。下方为历史记录。
+- 汇总 T01–T10。新建 `version.py`，由 `build.py` 写入 Windows 预发布资源，`main.py` 输出同版自检标识，`frontend/index.html` 更新侧栏版本。未新增数据库迁移或外部权限。
+- 扩展 WebView2 自检，验证 Ctrl+K、默认来源、焦点、Esc 和两档页面缩放。新增 `tests/test_release.py` 校验版本与脚本入口。开发约定补记 `search.js` 加载位置。
+- 更新 README、[验收报告](FINAL_ACCEPTANCE.md)、[升级指南](UPGRADE.md)、测试、进度及交接。候选与旧程序分目录保存，未切换个人安装或发布 GitHub。
 
-EXE SHA-256 为 B33EA06D1890F07200D0B4C419DAE3E6D7C4665A86CADE45E04BA183E6AE9FAE。
+## 2026-12-27 · T10 源码
+
+- 新增 `backend/routers/search.py`，在 `backend/app.py`、`demo.py` 注册。复用工作台、邮件缓存和独立知识库检索，不接入模型分发。演示服务限制可选来源。
+- 新增 `frontend/search.js`、`frontend/search.css`。调整 `frontend/index.html`、`app.js` 和 `planner.js`，实现页头入口、Ctrl+K、键盘选择、请求取消、同页跳转和作业本地定位。
+- 新增 `tests/test_quick_search.py`。同步 [README](../README.md#快捷搜索)、[工具契约](TOOL_SPECIFICATION.md)、[架构](AGENT_ARCHITECTURE.md)、[测试记录](TEST_PLAN.md)及开发交接。未变更数据库、依赖、桌面版本或发布物。
+
+## 2026-12-27 · T09 文档
+
+- [README](../README.md) 首屏改为学生使用场景、无账号启动和 90 秒演示。新增架构图、确认冲突与任务恢复时序图，以及 T05、T06、T08 的结果、复现命令和限制。
+- 保留功能手册，任务记录说明移至 AI 助手，历史发布验收移至升级与备份。同步待办、交接、进度和[测试记录](TEST_PLAN.md)。运行代码、接口、数据库及版本号未变。
+
+## 2026-12-27 · T08 源码
+
+- `backend/agent/runner.py`、`feedback.py`、`store.py` 和 `backend/database.py` 新增分阶段计时、恢复起点、跳过原因、状态变化和停止错误码白名单。历史与恢复点一同清理。
+- `backend/routers/tasks.py`、`chat.py` 和 `frontend/chat.js` 支持按任务查看原轮次确认回执。重排只校验草案，确认提交后再记终态，回包未知只查询。
+- 新增 `eval_agent_cases.py`、`tests/agent_cases.json`、`tests/agent_crash.py`、`tests/test_reliability.py` 与 `tests/test_agent_cases.py`。保留原 `eval_agent.py`。新增[离线评测说明](AGENT_BENCHMARK.md)、`agent-baseline.json` 和 `agent-t08.json`。同步 README、架构、数据库、契约、测试记录及交接。
+- [测试结果](TEST_PLAN.md)为源码验证。未构建候选、生成 ZIP、切换安装或发布 GitHub。
+
+## 2026-12-26 · T07 作业、资料与实际投入（仅源码）
+
+- 新增 `backend/routers/learning.py`，由 `backend/app.py` 和 `demo.py` 注册。作业详情、主动建议和日程共用进度与查页功能。修改 `frontend/details.js`、`knowledge.js`、`planner.js`、`active.js`、`planner.css`，提供引用选择、计时、重启核对及累计工时修正。
+- `backend/agent/active.py` 改为扫描完整同课候选、校验所属课程、按相关性取前五处。复用已确认工时及同课历史中位数。`backend/agent/study.py` 不再用其他身份的块抵扣需求。`backend/database.py`、`backend/fetchers/canvas.py` 和 `backend/routers/schedule.py` 增加归属、引用清理、未结束计时保护及兼容迁移。
+- 新增 `tests/test_learning.py`。既有 `tests/test_tasks.py` 的超时用例复现 T04 记录的 Windows 时钟波动，超时替身至少等待两个单调钟刻度，未调整产品时限和断言。同步 README、HANDOFF、todo、进度、测试矩阵、工具契约、架构和数据库设计。
+
+## 2026-12-26 · T06 检索评测与性能优化（仅源码）
+
+- 新增 `tests/retrieval_cases.json`、`eval_retrieval.py`、`tests/test_eval_retrieval.py` 和[评测报告](RETRIEVAL_BENCHMARK.md)。60 题含 20 题无答案，按课程隔离开发集和测试集。对照词法、模拟混合、排序复用、按需生成引用、FTS5/BM25 和 RRF。
+- `backend/routers/indexes.py` 改为稳定排序一次，仅对入选项构造完整引用。万块词法常见词 P95 降低 25.2%，稀有词持平。保持课程、学期、版本、身份、撤权与向量降级检查。无索引迁移或新增依赖。同步工具契约、架构、测试矩阵、进度、HANDOFF 和 todo。
 
 ## 2026-12-26 · T05 排程算法对照实验（离线评测）
 

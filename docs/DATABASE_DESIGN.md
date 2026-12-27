@@ -1,5 +1,22 @@
 # SQLite 现状与增量设计
 
+## T08 · 任务状态历史（源码）
+
+沿用 `user_version=2`。在原 WAL 初始化事务内检查 `tasks` 列，按需追加 `timeline TEXT NOT NULL DEFAULT '[]'` 及 `task_transition` 触发器。依赖 SQLite 的 JSON 函数和 `unixepoch()`。旧任务不补造状态，新任务从排队开始。只有状态变化才追加一项，超过 64 项时移除最早一项。启动清理七天前的终态或中断记录、用户手动清理时一起清空步骤、恢复点和历史。确认回执沿用 `turns.payload`，随会话保留。
+
+空库及模拟旧库均在独立临时目录验证。升级前用 SQLite backup 创建一致快照。失败时回滚列和触发器，重复初始化保留任务及关联。需降级时先隔离当前库与 WAL/SHM，核对新增确认及未决提案，在独立目录恢复升级前快照并复查完整性。不可直接覆盖当前库或只改版本号。
+
+## T07 · 学习块关联和实际用时（源码）
+
+沿用任务库 `user_version=2`。在 `init` 已开启的 WAL 写事务内，`migrate_tasks` 调用 `migrate_learning` 逐条建表、索引和触发器。保留 `study_blocks`、`active_hours` 的原列和全部旧记录。
+
+- `study_accounts(source PK, owner)` 保存每个 Canvas 地址最近一次绑定的身份摘要。旧库没有逐块账号记录，首次迁移按当时配置的地址与身份归属现有可匹配的学习块，不能还原过去使用过的身份。后续启动不改已有绑定。成功同步在同一事务更新地址对应的身份。
+- `study_owners(event_id PK, owner)` 保存学习块归属。旧记录按关联作业补齐，`study_bind` 在新增学习块时绑定。账号变更不会把已有绑定改给新身份。别的身份的学习块仍作为本地忙时和日额度占用，不抵扣当前作业、不作为移动候选。
+- `study_refs(event_id, source, rev, seq)` 联合主键，只存定位信息。`study_ref_source` 索引支持 `study_unlink` 在删除知识块时清理引用。删除日程同步清理关联和归属。独立保存的累计额度不随日程删除。
+- `study_timers(owner, obj, event_id, session, phase, started, elapsed, carry)` 以账号和作业作联合主键，保存最近一次会话。部分唯一索引 `study_open` 限每个账号一条未关闭记录。started 为最近一次状态切换的秒时间戳，elapsed 为本次已计秒数，carry 为之前入账剩余的秒数。开始和恢复进入 running，暂停进入 paused，初始化把 running 转为 review，暂停和待核对状态保持。结束或放弃转为 closed。每次结束按整分钟写回 `active_hours.actual`，余秒留待下次累计。换成不同手工总值时清除余秒。
+
+回退演练使用临时 WAL 库和 SQLite backup。一致快照另存，升级故障整批回滚，重复初始化不重复补写。回退时先隔离新库及其 WAL/SHM，核对升级后的工时及资料关联，再在独立目录恢复升级前快照。旧版没有计时和关联管理逻辑，不可直接降版本号或覆盖当前库。
+
 ## v1.9 静态核对
 
 仅据 backend/database.py 的 db、init，未打开用户库。workspace.db 启用 WAL，连接 timeout=12，当前未显式启用外键。下列为表与关键列，I 为 INTEGER，T 为 TEXT，B 为 BLOB，PK 主键，U 唯一。时间戳为秒，day 为北京时间日期。

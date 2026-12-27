@@ -478,6 +478,18 @@ class Hours(Strict):
     obj:str
     estimate:int|None=Field(None,ge=15,le=1440)
     actual:int|None=Field(None,ge=0,le=10000)
+    expected:int|None=None
+
+
+def correct_hours(c,owner,obj,actual,expected,check_expected=True):
+    if c.execute("SELECT 1 FROM study_timers WHERE owner=? AND obj=? AND phase!='closed'",(owner,obj)).fetchone():
+        raise HTTPException(409,'请先核对并结束计时，再修正累计分钟')
+    row=c.execute('SELECT actual FROM active_hours WHERE owner=? AND obj=?',(owner,obj)).fetchone()
+    check(not check_expected or (row[0] if row else None)==expected)
+    if not row or row[0]!=actual:
+        c.execute('UPDATE study_timers SET carry=0 WHERE owner=? AND obj=?',(owner,obj))
+    c.execute('''INSERT INTO active_hours VALUES(?,?,NULL,?)
+                 ON CONFLICT(owner,obj) DO UPDATE SET actual=excluded.actual''',(owner,obj,actual))
 
 
 @router.post('/hours')
@@ -486,22 +498,78 @@ def hours(data:Hours):
         c.execute('BEGIN IMMEDIATE')
         r=read(c)
         check(authorized(c,r) and r['fresh'] and any(a['id']==data.obj for a in assignments(c)))
-        c.execute('INSERT OR REPLACE INTO active_hours VALUES(?,?,?,?)',(r['owner'],data.obj,data.estimate,data.actual))
+        if 'actual' in data.model_fields_set:
+            correct_hours(c,r['owner'],data.obj,data.actual,data.expected,'expected' in data.model_fields_set)
+        if 'estimate' in data.model_fields_set:
+            c.execute('''INSERT INTO active_hours VALUES(?,?,?,NULL)
+                         ON CONFLICT(owner,obj) DO UPDATE SET estimate=excluded.estimate''',
+                      (r['owner'],data.obj,data.estimate))
     return True
+
+
+def source_rows(c,owner,a,point=None):
+    # Local documents are explicitly assigned a course. Canvas snapshots also
+    # need the same account and numeric course path, even for equal display names.
+    query="""SELECT s.id,s.name,s.rev,b.seq,b.locator,b.terms,b.excerpt,s.updated
+             FROM kb_sources s JOIN kb_chunks b ON b.source=s.id
+             WHERE s.allowed=1 AND s.state='就绪' AND s.course=? AND s.parser=?
+             AND (s.origin='' OR (s.owner=? AND EXISTS(
+               SELECT 1 FROM ddl d WHERE d.id=s.origin AND d.course=s.course AND d.source=?
+               AND (d.id=? OR substr(d.id,1,?)=?))))"""
+    prefix=a['id'].rsplit('/',1)[0]+'/' if '/' in a['id'] else ''
+    params=[a['course'],indexing.PARSER,bytes.fromhex(owner),config().canvas_url,a['id'],
+            len(prefix),prefix or None]
+    if point:
+        query+=' AND s.id=? AND s.rev=? AND b.seq=?'
+        params.extend(point)
+    return c.execute(query,params)
+
+
+def citation(h):
+    return {k:h[k] for k in ('id','name','rev','seq','locator')}
 
 
 def citations(c,r,a):
     if not r['rule']['materials'] or not a['course']:
         return []
-    words=set(indexing.terms(a['title']))
+    title=a['title'].casefold().strip()
+    topic=re.sub(r'^(?:第[一二三四五六七八九十\d]+次)?(?:作业|实验|练习)[\d：:、.\s-]*|(?:实验报告|实验|作业|练习)$','',title).strip()
+    if len(topic)<2:
+        topic=title
+    words=indexing.terms(topic)
+    if not words:
+        return []
     hits=[]
-    for h in c.execute("""SELECT id,name,rev,seq,locator,terms,updated FROM kb_sources JOIN kb_chunks ON source=id
-             WHERE allowed=1 AND state='就绪' AND course=? AND parser=? AND (origin='' OR (origin=? AND owner=?))
-             ORDER BY updated DESC,seq LIMIT 100""",(a['course'],indexing.PARSER,a['id'],bytes.fromhex(r['owner']))):
-        if words.intersection(h['terms'].split()):
-            hits.append({k:h[k] for k in h.keys() if k!='terms'})
-            break
-    return hits
+    for h in source_rows(c,r['owner'],a):
+        text=(h['excerpt'] or '').casefold()
+        coverage=len(words.intersection((h['terms'] or '').split()))/len(words)
+        if topic in text or coverage>=.6:
+            score=(title in text,topic in text,coverage,h['updated'] or 0)
+            hits.append((score,citation(h)))
+    hits.sort(key=lambda x:(x[1]['id'],x[1]['seq']))
+    hits.sort(key=lambda x:x[0],reverse=True)
+    return [dict(h,scope=digest(['learning',r['owner'],a['id']])) for _,h in hits[:5]]
+
+
+def same_course(a,b):
+    if not a['course'] or b['course']!=a['course']:
+        return False
+    # Canvas assignment IDs include the course path. Older local keys may not.
+    return ('/' not in a['id'] or '/' not in b['id'] or
+            a['id'].rsplit('/',1)[0]==b['id'].rsplit('/',1)[0])
+
+
+def estimate_for(a,tasks,logged,opts,default):
+    manual=logged.get(a['id'],{}).get('estimate')
+    if manual:
+        return manual,'用户估计'
+    if 'minutes' in opts:
+        return opts['minutes'],'授权偏好'
+    samples=[logged[b['id']]['actual'] for b in tasks if b['id']!=a['id'] and same_course(a,b)
+             and (b['submitted'] or b['local']=='done') and (logged.get(b['id'],{}).get('actual') or 0)>0]
+    if len(samples)>=3:
+        return min(1440,int(median(samples))),f'同课 {len(samples)} 项实际中位数'
+    return default,'样本不足，默认估算'
 
 
 def calculate(c,r,at,weekly,*,include_citations=True):
@@ -525,9 +593,11 @@ def calculate(c,r,at,weekly,*,include_citations=True):
     except ValidationError:
         raise HTTPException(409,'学习偏好有冲突，请检查起止时间')
     logged={e['obj']:dict(e) for e in c.execute('SELECT obj,estimate,actual FROM active_hours WHERE owner=?',(r['owner'],))}
-    busy=[dict(e) for e in c.execute("""SELECT s.*,b.assignment,w.series FROM schedule s
+    busy=[dict(e) for e in c.execute("""SELECT s.*,CASE WHEN o.owner=? THEN b.assignment END assignment,
+            CASE WHEN b.assignment IS NOT NULL AND o.owner IS NOT ? THEN 1 ELSE 0 END reserved,w.series FROM schedule s
             LEFT JOIN study_blocks b ON b.event_id=s.id LEFT JOIN weekly_events w ON w.event_id=s.id
-            WHERE s.end>? AND s.start<? ORDER BY s.start,s.id""",(at-30*DAY,midnight(current.date())+60*DAY))]
+            LEFT JOIN study_owners o ON o.event_id=s.id
+            WHERE s.end>? AND s.start<? ORDER BY s.start,s.id""",(r['owner'],r['owner'],at-30*DAY,midnight(current.date())+60*DAY))]
     estimates={}
     risks=[]
     moves={}
@@ -538,10 +608,7 @@ def calculate(c,r,at,weekly,*,include_citations=True):
     for a in active:
         k=a['id']
         log=logged.get(k,{})
-        samples=[logged[b['id']]['actual'] for b in tasks if b['course']==a['course'] and
-                 (b['submitted'] or b['local']=='done') and logged.get(b['id'],{}).get('actual')]
-        estimate=log.get('estimate') or opts.get('minutes') or (min(1440,int(median(samples))) if len(samples)>=3 else settings.minutes)
-        basis='用户估计' if log.get('estimate') else '授权偏好' if 'minutes' in opts else f'同课 {len(samples)} 项实际中位数' if len(samples)>=3 else '样本不足，默认估算'
+        estimate,basis=estimate_for(a,tasks,logged,opts,settings.minutes)
         actual=log.get('actual')
         estimates[k]=max(0,estimate-(actual or 0))
         blocks=[b for b in busy if b['assignment']==k]

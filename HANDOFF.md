@@ -1,10 +1,36 @@
 # Personal Workspace 开发交接
 
-## 2026-12-26 · v2.6 Windows x64 候选验收
+## 2026-12-27 · T01–T10 整体验收与 Windows v2.7-rc1
 
-合并 T01–T05，更新工作台、检索、学习排程与简报授权。离线演示运行 python -B demo.py。发布副本回归 164/164，独立目录 EXE --self-test 退出 0，首行 OK v2.6。未测试真实账号或外部服务。下方为历史记录。
+**从这里接手。** [本轮验收](docs/FINAL_ACCEPTANCE.md) · [升级与回退](docs/UPGRADE.md) · [任务记录](todo.md)。源码根仍为 `outputs/personal-workspace`。新建的 `version.py` 供构建和自检使用，侧栏另在 `frontend/index.html`，共同由 `tests/test_release.py` 核对。全量 197/197，脚本 22/22（全量子集），Agent 场景 10/10，迁移、浏览器、候选空库与重启、ZIP 解压自检通过。
 
-EXE SHA-256 为 B33EA06D1890F07200D0B4C419DAE3E6D7C4665A86CADE45E04BA183E6AE9FAE。
+- **候选文件** 在 `outputs/agent-releases/v2.7-rc1/`。核对包外 `SHA256SUMS.txt` 和包内 `FILES.sha256`。EXE 位于 `dist/PersonalWorkspace.exe`，完整包为 `PersonalWorkspace-Windows-x64-v2.7-rc1.zip`。演示为独立 Python 脚本。
+- **现有环境** 保留项目原 dist 的 EXE（与本地 v2.6 构建副本散列相同）及旧 ZIP。未识别个人正在使用的版本，未退出托盘、切换安装、改快捷方式或对外发布。下方的「未打包」仅描述当时状态。
+- **复核** 可查看工作区 `work/pw-v2.7-rc1/` 的 `before.sha256`、`after.sha256`、`existing.sha256`、`smoke-results.txt` 及合成评测 JSON。构建副本只作证据。后续若转正式版，先在目标机器核对真实输入法、系统 DPI 与托盘交互，并在同等负载复核 Agent A08 耗时。个人数据升级另行安排。
+
+## 2026-12-27 · T10 源码通过
+
+从 [快捷搜索](README.md#快捷搜索)、[接口契约](docs/TOOL_SPECIFICATION.md) 和 [测试记录](docs/TEST_PLAN.md) 接手。入口位于页头，`frontend/search.js` 在 `start.js` 前注册，`backend/routers/search.py` 区分工作台、邮件与知识库。演示仅查合成作业、日程和独立的知识库。专项 61/61，全量 196/196，浏览器验证通过。未测试原生 WebView2 和真实输入法候选窗，未打包或发布。
+
+[todo.md](todo.md) 当前编号已全部完成。后续按新增需求继续。若进入桌面验收，可优先复核不同输入法下的 Ctrl+K、候选词确认、焦点恢复及窄窗口，沿用独立候选目录与合成数据。
+
+## 2026-12-27 · T09 文档通过
+
+从 [README](README.md) 进入无账号演示、架构与实测对照。两张时序图分别对应主动建议确认冲突、AI 助手中断恢复。演示与图表已在本机 Edge 核对，专项 57/57，全量 191/191，详见[测试记录](docs/TEST_PLAN.md)。无运行代码或数据结构变化，未打包、安装或发布。
+
+下一项为 [T10 全局快捷搜索](todo.md)。先看 `frontend/app.js`、`frontend/start.js`、`backend/agent/library.py` 和知识库授权契约。先写键盘、输入法、撤权、离页与无模型调用验收，再接入 Ctrl+K。
+
+## 2026-12-27 · T08 源码通过
+
+先读 [todo.md](todo.md)、[任务契约](docs/TOOL_SPECIFICATION.md)、[迁移说明](docs/DATABASE_DESIGN.md)和[离线评测](docs/AGENT_BENCHMARK.md)。任务记录现可查阶段耗时、状态、续跑起点、跳过原因和确认回执。专项 48/48、全量 191/191、原脚本 22/22。新增 10 个合成场景全部通过，浏览器丢包后只查回执。两版差异来自可查记录，真实模型质量未测。未构建候选或 ZIP，未切换安装或发布。下一项 T09 改写 README 首屏，补确认冲突、恢复执行时序图。
+
+## 2026-12-26 · T07 源码通过
+
+先看 [todo.md](todo.md)、[学习计时契约](docs/TOOL_SPECIFICATION.md)和[数据库迁移](docs/DATABASE_DESIGN.md)。作业详情与日程管理共用学习面板，演示从「主动建议 → 学习块与计时」进入。计时结束才计入 `active_hours`，手工修正按累计值覆盖。旧库没有逐块身份记录，首次迁移按当时配置补齐可匹配的块。专项 78/78、全量 180/180、脚本 22/22。模拟升级、失败回滚、重入、快照还原和浏览器检查通过，未打包。下一项 T08，先读 `backend/agent/runner.py`、`store.py`、`feedback.py` 与 `tests/test_tasks.py` 的恢复和确认测试。
+
+## 2026-12-26 · T06 源码通过
+
+从源码目录执行 `python -B eval_retrieval.py --split all` 和 `python -B eval_retrieval.py --scale 10000`。见[独立测试、失败题号及性能](docs/RETRIEVAL_BENCHMARK.md)。保留一次排序和按需生成引用。真实向量未测，缩写、概览配额和近似问题误报仍有缺口。专项 29/29，全量 171/171，Agent 脚本 22/22。未打包。下一项 [T07](todo.md) 先核对 `frontend/details.js`、`frontend/knowledge.js` 和 `backend/agent/active.py` 的 `citations`，验证作业详情的引用定位与跨账号边界。
 
 ## 2026-12-26 · T05 源码通过
 

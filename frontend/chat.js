@@ -126,7 +126,18 @@ app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit','refresh
       const result=await api('chat/'+props.cid+'/'+props.turn.id+'/confirm','POST',{indexes:selected.value,task:props.turn.task})
       props.turn.confirmed=result
       emit('changed')
-    }catch(e){error.value=e.message;say('请核对最新草案和回执，结果未知时请勿重复提交。'+e.message);emit('refresh')}finally{saving.value=false}
+    }catch(e){
+      error.value=e.message
+      let confirmed=false
+      if(props.turn.task){
+        try{
+          const saved=await api('tasks/'+props.turn.task+'?cid='+props.cid)
+          confirmed=saved.turn===props.turn.id&&saved.receipt?.code==='confirmed'
+        }catch{}
+      }
+      say(confirmed?'已查到确认回执，无需重复提交。':'请核对最新草案和回执，结果未知时请勿重复提交。'+e.message)
+      emit('refresh')
+    }finally{saving.value=false}
   }
   return {selected,saving,error,confirmPlan,chatTime}
 },template:`
@@ -139,6 +150,7 @@ app.component('StudyCard',{props:['turn','cid'],emits:['changed','edit','refresh
  <button v-if="turn.settings" @click="$emit('edit',turn.settings)">调整计划</button>
  <small>未确认前不会写入</small></template>
  <b v-else>✓ 已加入 {{turn.confirmed.length}} 项日程</b></div>
+ <small v-if="turn.receipt">确认回执 · {{chatTime(turn.receipt.at)}} · {{turn.receipt.minutes}} 分钟 · 日程 #{{turn.receipt.ids.join('、#')}}</small>
  <p v-if="error" class="red">{{error}}</p>
 </div>`})
 
@@ -459,7 +471,18 @@ app.component('WorkspaceChat',{name:'WorkspaceChat',setup(){
  </div>
  <details class="taskCard" v-if="task" open>
    <summary>任务进度 · {{task.turn&&turns.find(t=>t.id===task.turn)?.confirmed?'已确认':states[task.state]}} · {{task.steps.length}} 步</summary>
-   <div v-for="s in task.steps" :key="s.id">{{s.id}}. {{s.label}} · {{states[s.state]}} · {{s.ms}} ms <small>{{s.summary}} {{s.next}} {{s.at?chatTime(s.at):''}} <span v-if="s.expected">预计 {{s.expected}} / 实排 {{s.minutes}} 分钟</span> · 重试 {{s.retries||0}} 次 <span v-if="s.replans">修正 {{s.replans}} 次</span></small></div>
+   <div v-if="task.receipt">确认回执 · {{chatTime(task.receipt.at)}} · {{task.receipt.minutes}} 分钟 · 日程 #{{task.receipt.ids.join('、#')}}</div>
+   <details v-if="task.timeline?.length">
+    <summary>状态变化 · {{task.timeline.length}} 条</summary>
+    <div v-for="(t,i) in task.timeline" :key="i">{{chatTime(t.at)}} · {{states[t.state]}}</div>
+   </details>
+   <div v-for="s in task.steps" :key="s.id">
+    {{s.id}}. {{s.label}} · {{states[s.state]}} · {{s.ms}} ms
+    <small v-if="s.resumes">从此步恢复 {{s.resumes}} 次</small>
+    <small v-if="s.skip_reason">{{({verified:'已核验，恢复时跳过',no_model:'恢复时不再调用模型',dependency:'前序未完成，已跳过',cancelled:'用户取消，未执行'})[s.skip_reason]}}</small>
+    <small v-if="s.phases">调用 {{s.phases.invoke_ms||0}} ms <span v-if="s.phases.retry_ms!=null">· 退避 {{s.phases.retry_ms}} ms</span> <span v-if="s.phases.verify_ms!=null">· 核验 {{s.phases.verify_ms}} ms</span></small>
+    <small>{{s.summary}} {{task.receipt||s.skip_reason?'':s.next}} {{s.at?chatTime(s.at):''}} <span v-if="s.expected">预计 {{s.expected}} / 实排 {{s.minutes}} 分钟</span> · 重试 {{s.retries||0}} 次 <span v-if="s.last_error">（{{errors[s.last_error]||s.last_error}}）</span> <span v-if="s.replans">修正 {{s.replans}} 次</span></small>
+   </div>
    <p v-if="task.error" class="red">{{errors[task.error]||task.error}}，请检查后重新发起。</p>
    <div class="line wrap">
     <button @click="historyTasks()">任务记录</button>

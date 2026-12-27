@@ -38,7 +38,7 @@ def start(cid:str,cmd:Request):
             if old:
                 if old['fingerprint']!=fingerprint:
                     raise HTTPException(409,'请求内容已变更')
-                return store.view(old)
+                return store.view(c,old)
             if runner.closing or cid in chat.active:
                 raise HTTPException(409,'当前会话正在执行')
             if len(runner.live)>=16:
@@ -92,9 +92,10 @@ def start(cid:str,cmd:Request):
                 c.execute('UPDATE memories SET used=? WHERE id=?',(stamp(now()),flow.key))
                 job.data.update(memory={flow.key:flow.rev},private_turn=True,reasons=['用户选择的流程'])
                 job.plan([('search',dict(kinds=['ddl'],status='pending'),None)] if 'search' in steps else [])
-            c.execute("INSERT INTO tasks(id,chat,request,fingerprint,state,revision,steps,error,updated,turn,digest) VALUES(?,?,?,?,'queued',0,'[]','',?,NULL,NULL)",
+            c.execute("""INSERT INTO tasks(id,chat,request,fingerprint,state,revision,steps,error,updated,turn,digest,timeline)
+                         VALUES(?,?,?,?,'queued',0,'[]','',?,NULL,NULL,json_array(json_object('state','queued','at',unixepoch())))""",
                       (job.id,cid,cmd.request_id,fingerprint,stamp(now())))
-            result=store.view(store.get(c,cid,job.id))
+            result=store.view(c,store.get(c,cid,job.id))
         runner.live[job.id]=job
         chat.active[cid]='任务处理中'
         threading.Thread(target=job.run,daemon=True).start()
@@ -105,13 +106,13 @@ def start(cid:str,cmd:Request):
 def latest(cid:str):
     with db() as c:
         row=c.execute('SELECT * FROM tasks WHERE chat=? ORDER BY rowid DESC LIMIT 1',(cid,)).fetchone()
-        return store.view(row) if row else None
+        return store.view(c,row) if row else None
 
 
 @router.get('/tasks/{tid}')
 def status(tid:str,cid:str):
     with runner.changed,db() as c:
-        result=store.view(store.get(c,cid,tid))
+        result=store.view(c,store.get(c,cid,tid))
         job=runner.live.get(tid)
         if job:
             if job.cmd.share and time.monotonic()<job.lease:
@@ -135,9 +136,9 @@ def control(tid:str,action:str,cid:str,body:Control):
                 payload=json.loads(c.execute("SELECT payload FROM turns WHERE id=? AND chat=?",(row['turn'],cid)).fetchone()[0])
                 if not payload.get('settings') or payload.get('replanned'):
                     raise HTTPException(409,'请调整参数重新发起')
-                store.approve(c,cid,row['turn'],payload)
+                store.validate_draft(c,cid,row['turn'],payload)
                 chat.redraft(c,cid,row['turn'],payload)
-                return store.view(store.get(c,cid,tid))
+                return store.view(c,store.get(c,cid,tid))
             if action in ('continue','retry') and state in ('interrupted','failed','partial') and row['checkpoint']:
                 if runner.closing or cid in chat.active or len(runner.live)>=16:
                     raise HTTPException(409,'任务忙')
@@ -148,8 +149,9 @@ def control(tid:str,action:str,cid:str,body:Control):
                     feedback.restore(job,row)
                 except (ValueError,KeyError):
                     raise HTTPException(409,'恢复点不可用，请重新发起') from None
-                c.execute("UPDATE tasks SET state='queued',revision=revision+1,error='',turn=NULL,digest=NULL WHERE id=?",(tid,))
-                result=store.view(store.get(c,cid,tid))
+                c.execute("""UPDATE tasks SET state='queued',steps=?,revision=revision+1,error='',turn=NULL,digest=NULL
+                             WHERE id=?""",(json.dumps(job.steps),tid))
+                result=store.view(c,store.get(c,cid,tid))
                 c.commit()
                 runner.live[tid]=job
                 chat.active[cid]='任务处理中'
@@ -157,7 +159,7 @@ def control(tid:str,action:str,cid:str,body:Control):
                 return result
             if (state=='awaiting_confirmation' or state in ('interrupted','failed','partial') and row['checkpoint']) and action=='cancel':
                 c.execute("UPDATE tasks SET state='cancelled',checkpoint=NULL,revision=revision+1 WHERE id=?",(tid,))
-                return store.view(store.get(c,cid,tid))
+                return store.view(c,store.get(c,cid,tid))
         job=runner.live.get(tid)
         if not job:
             raise HTTPException(409,'任务已结束')
@@ -183,12 +185,12 @@ def control(tid:str,action:str,cid:str,body:Control):
             raise HTTPException(409,'当前状态无法操作')
         runner.changed.notify_all()
         with db() as c:
-            return store.view(store.get(c,cid,tid))
+            return store.view(c,store.get(c,cid,tid))
 
 @router.get('/chat/{cid}/history/tasks')
 def history_tasks(cid:str):
     with db() as c:
-        return [store.view(r) for r in c.execute('SELECT * FROM tasks WHERE chat=? ORDER BY rowid DESC',(cid,))]
+        return store.history(c,cid)
 
 
 @router.post('/chat/{cid}/clear-checkpoints')

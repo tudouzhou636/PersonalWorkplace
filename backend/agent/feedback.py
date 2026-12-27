@@ -183,11 +183,18 @@ def restore(job,row):
     for i,args in cp['pending']:
         step=job.steps[i-1]
         authorize(step['name'],args.copy(),job.scope)
+        for key in ('skip_reason','next','code','retryable','request_ok'):
+            step.pop(key,None)
         step.update(state='queued',summary='')
         job.inputs[i]=args
         job.batch.append((step,args,None))
+    first=job.batch[0][0]
+    first['resumes']=first.get('resumes',0)+1
     job.parts=['已保留已核验步骤，仅继续已授权工具，未恢复模型共享。']
     for step in job.steps:
         if step['state'] in ('succeeded','partial') and step['name']!='model':
+            step['skip_reason']='verified'
             job.parts.append(step['label']+' · '+step['summary'])
+        elif step['name']=='model':
+            step['skip_reason']='no_model'
     job.restored=True

@@ -1,7 +1,7 @@
 app.component('ActiveCenter',{
  setup(){
   const state=ref({}), form=ref({text:'',weekday:6,hour:19,quiet:22,resume:8,limit:3,mail:false,materials:false,memory:false,notify:false})
-  const preview=ref(null), draft=ref(null), selected=ref([]), busy=ref(false), excerpt=ref(''), editing=ref(false)
+  const preview=ref(null), draft=ref(null), selected=ref([]), busy=ref(false), editing=ref(false)
   const error=ref(''),receipt=ref(),meeting=ref(''),saved=ref(''),panel=ref()
   const entry=jump.value
   let alive=true
@@ -14,7 +14,7 @@ app.component('ActiveCenter',{
    busy.value=true;error.value='';saved.value=''
    try{await fn()}catch(e){
     if(alive){
-     error.value=e.message;draft.value=null;excerpt.value='';selected.value=[]
+     error.value=e.message;draft.value=null;selected.value=[]
      await nextTick()
      if(alive)document.querySelector('.activeCenter [role=alert]')?.focus()
     }
@@ -27,7 +27,7 @@ app.component('ActiveCenter',{
     else Object.assign(form.value,{text:'',weekday:6,hour:19,quiet:22,resume:8,limit:3,mail:false,materials:false,memory:false,notify:false})
     editing.value=!state.value.enabled
    }
-   draft.value=null;excerpt.value='';selected.value=[];meeting.value=''
+   draft.value=null;selected.value=[];meeting.value=''
   }
   watch(form,()=>preview.value=null,{deep:true})
   let timer
@@ -40,7 +40,7 @@ app.component('ActiveCenter',{
     if(!document.hidden&&!editing.value&&!draft.value&&!error.value)run(()=>refresh())
    },60000)
   })
-  onUnmounted(()=>{alive=false;clearInterval(timer);selected.value=[];excerpt.value='';draft.value=null})
+  onUnmounted(()=>{alive=false;clearInterval(timer);selected.value=[];draft.value=null})
   const post=(path,data)=>api('active/'+path,'POST',data)
   function control(action){run(async()=>{
    await post('rule/'+action+(action==='enable'?'?token='+preview.value.token:''))
@@ -52,15 +52,16 @@ app.component('ActiveCenter',{
   let weekly=false
   async function plan(w){
    if(!alive)return
-   weekly=w;selected.value=[];excerpt.value='';meeting.value=''
+   weekly=w;selected.value=[];meeting.value=''
    const result=await post('draft?weekly='+w)
    if(!alive)return
+   for(const a of [...result.risks,...result.finished])a.expected=a.actual
    draft.value=result
    await nextTick()
    if(alive)panel.value?.focus()
   }
   function log(a){run(async()=>{
-   await post('hours',{obj:a.id,estimate:a.manual||null,actual:a.actual===''?null:a.actual})
+   await post('hours',{obj:a.id,estimate:a.manual||null,actual:a.actual===''?null:a.actual,expected:a.expected})
    await plan(weekly)
    saved.value=a.title+' · 已保存，累计实际用时 '+(a.actual==null||a.actual===''?'未知':a.actual+' 分钟')
   })}
@@ -78,14 +79,13 @@ app.component('ActiveCenter',{
    }
    if(!alive)return
    receipt.value={ids:res.ids,chosen}
-   draft.value=null;selected.value=[];excerpt.value=''
+   draft.value=null;selected.value=[]
    await refresh()
    await nextTick()
    if(alive)document.querySelector('.activeCenter .homeReceipt')?.focus()
   })}
-  function cite(h){run(async()=>{const item=await api('indexes/'+h.id+'/'+h.rev+'/'+h.seq);if(alive)excerpt.value=h.name+' · '+item.locator+' · '+item.excerpt})}
   function range(a,b){return display(a)+'–'+(dayOf(a)===dayOf(b)?display(b).slice(-5):display(b))}
-  return {state,form,preview,draft,selected,busy,excerpt,editing,example,days,flags,groups,run,refresh,control,test,respond,plan,log,confirm,cite,display,go,
+  return {state,form,preview,draft,selected,busy,editing,example,days,flags,groups,run,refresh,control,test,respond,plan,log,confirm,display,go,
           demo,error,receipt,meeting,addMeeting,saved,panel,range}
  },
  template:`<div class="activeCenter">
@@ -127,16 +127,17 @@ app.component('ActiveCenter',{
  <section class="acDraft" ref="panel" tabindex="-1" v-if="draft"><h2>未来 14 天 · 当前方案缺口 {{draft.total}} 分钟</h2>
  <p>{{demo?'模拟课程':'Canvas'}} · {{draft.fresh?'更新于 '+display(draft.fresh):'等待同步'}} · 北京时间</p>
  <p v-if="saved" role="status" class="acSaved">{{saved}}</p>
- <p>优先安排临近截止的作业，有缺口时尝试调整顺序。间隔 10 分钟，截止前留 30 分钟。已完成次数不抵扣预计用时，实际投入请手填累计分钟。每日上限 {{draft.prefs.daily||180}} 分钟，每段最多 {{draft.prefs.block||45}} 分钟，{{draft.prefs.start_at||'09:00'}}–{{draft.prefs.stop_at||'22:00'}}，{{draft.prefs.weekends===false?'跳过周末':'含周末'}}。</p>
+ <p>间隔 10 分钟，截止前留 30 分钟。结束计时后自动累计，手填会覆盖累计分钟。勾选完成不增加耗时。每日上限 {{draft.prefs.daily||180}} 分钟，每段最多 {{draft.prefs.block||45}} 分钟，{{draft.prefs.start_at||'09:00'}}–{{draft.prefs.stop_at||'22:00'}}，{{draft.prefs.weekends===false?'跳过周末':'含周末'}}。</p>
  <b v-if="draft.stale">等待有效同步，暂不可确认</b>
  <div v-for="a in draft.risks" class="acSoft"><b>{{a.course}} · {{a.title}} · {{a.due?display(a.due):'日期未知'}}</b>
  <p>{{a.basis}} {{a.estimate}} 分钟 · 剩余 {{a.remaining}} · 有效已排 {{a.arranged}} · 可补 {{a.free}} · 缺口 {{a.gap}} {{a.gap?'（建议核对剩余工作或调整偏好）':'（预计可覆盖）'}} · 完成 {{a.completed}} 段，未知 {{a.unknown}} 段</p>
  <div class="acRow"><label>估计（分钟）<input type="number" min="15" max="1440" v-model.number="a.manual"></label><label>实际（分钟）<input type="number" min="0" max="10000" v-model.number="a.actual" placeholder="未知"></label><button :disabled="busy" @click="log(a)">保存并重算</button>
- <button v-for="h in a.refs" @click="cite(h)">{{h.name}} · {{h.locator}}</button>
+ <learning-page v-for="h in a.refs" :key="h.id+':'+h.rev+':'+h.seq" :obj="a.id" :scope="h.scope" :point="h"></learning-page>
+ <button @click="go('Planner',{study:a.id})">学习块与计时</button>
+ <button v-if="!demo" @click="go('Assignments',a.id)">作业详情</button>
  <button v-if="demo" @click="go('Knowledge')">查看相关课件页</button></div></div>
  <details v-if="draft.finished.length"><summary>补录已完成或已提交作业的实际分钟</summary>
  <div v-for="a in draft.finished" class="acRow">{{a.course}} · {{a.title}}<input type="number" v-model.number="a.actual" placeholder="未知"><button @click="log(a)">保存并重算</button></div></details>
- <p v-if="excerpt">{{excerpt}}</p>
  <h3 v-if="draft.plan.length">勾选要写入日程的时段</h3><p v-else>当前方案暂无可写入的调整。</p>
  <label class="acChoice" v-for="(p,i) in draft.plan" :key="draft.token+i">
  <input type="checkbox" :disabled="busy" v-model="selected" :value="i">

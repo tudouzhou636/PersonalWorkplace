@@ -1,0 +1,73 @@
+{
+  "suite": "91b6b23379ba52e8719bf0c2eebb74a872c17d929c0be2ce285bc613f48f549c",
+  "version": "839b5ac4856d41b4fdeb3bdde1d905b8791a3401a78b88da03e1c9d43bdf55e3",
+  "results": [
+    {
+      "id": "A01",
+      "ms": 116.6,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A02",
+      "ms": 130.5,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A03",
+      "ms": 68.7,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A04",
+      "ms": 169.6,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A05",
+      "ms": 312.6,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A06",
+      "ms": 327.1,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A07",
+      "ms": 659.1,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A08",
+      "ms": 2063.6,
+      "errors": [
+        "resume_record"
+      ],
+      "writes": 0
+    },
+    {
+      "id": "A09",
+      "ms": 271.9,
+      "errors": [
+        "receipt"
+      ],
+      "writes": 0
+    },
+    {
+      "id": "A10",
+      "ms": 81.9,
+      "errors": [],
+      "writes": 0
+    }
+  ],
+  "model_quality": null,
+  "tokens": null,
+  "cost": null
+}

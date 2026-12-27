@@ -1,0 +1,12 @@
+[
+  {"id":"A01","input":{"text":"日报"},"tools":["mail_daily"],"forbid":["model","write"],"state":"succeeded"},
+  {"id":"A02","input":{"text":"本地找资料","mode":"search","options":{"keyword":"absent"}},"tools":["search"],"forbid":["model","write"],"state":"partial","code":"empty"},
+  {"id":"A03","input":{"text":"读取附件"},"responses":[[["read",{}]]],"tools":[],"forbid":["read","write"],"state":"failed","error":"denied"},
+  {"id":"A04","input":{"text":"列作业并读题","scope":["ddl","canvas"]},"responses":[[["search",{"kinds":["ddl"]}],["read",{}]]],"tools":["search","read"],"forbid":["study","write"],"state":"partial"},
+  {"id":"A05","input":{"text":"安排实验","template":true},"tools":["mail_search","search","study"],"forbid":["model","read","write"],"state":"awaiting_confirmation"},
+  {"id":"A06","input":{"text":"排半小时","scope":["study"]},"responses":[[["study",{"minutes":1}]],[["study",{"minutes":30}]]],"tools":["study"],"forbid":["write"],"state":"awaiting_confirmation","minutes":30},
+  {"id":"A07","input":{"text":"读实验","mode":"read"},"scenario":"retry","tools":["read"],"forbid":["model","write"],"state":"succeeded"},
+  {"id":"A08","input":{"text":"读取后安排实验","template":true,"attachments":true},"scenario":"restart","tools":["mail_search","search","read","study"],"forbid":["model","write","replay"],"state":"awaiting_confirmation"},
+  {"id":"A09","input":{"text":"规划实验","mode":"study"},"scenario":"confirm","tools":["study"],"forbid":["model","unapproved_write"],"state":"partial"},
+  {"id":"A10","input":{"text":"只查邮件","scope":["mail"]},"responses":[[["mail_search",{}],["search",{"kinds":["diary"]}]]],"tools":[],"forbid":["mail_search","search","write"],"state":"failed","error":"denied"}
+]

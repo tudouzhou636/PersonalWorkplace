@@ -1,7 +1,7 @@
 import httpx
 from threading import Lock
 from urllib.parse import urljoin, urlsplit
-from ..database import db, stamp
+from ..database import db, stamp, bind_study
 from ..config_manager import config
 
 write_lock = Lock()
@@ -51,6 +51,8 @@ def _sync():
     if (config().canvas_url, config().canvas_token) != (base, cfg.canvas_token):
         return '地址已变更，请重新同步'
     with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        bind_study(c,cfg)
         c.execute('CREATE TEMP TABLE seen(id TEXT PRIMARY KEY)')
         c.executemany('INSERT OR IGNORE INTO seen VALUES(?)',[(e[0],) for e in entries])
         c.executemany("""INSERT INTO ddl(id,course,title,due,url,submitted,source) VALUES(?,?,?,?,?,?,?)

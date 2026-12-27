@@ -1,6 +1,7 @@
 """One in-memory continuation per live task. Validated local actions can resume without model history."""
 import json
 import secrets
+from contextlib import contextmanager
 from . import memory
 from ..database import db
 import threading
@@ -18,6 +19,14 @@ live={}
 slots=threading.BoundedSemaphore(2)
 changed=threading.Condition(chat.guard)
 closing=False
+
+STOP_CODES=frozenset('bad_reference budget cancelled conflict denied expired invalid invalid_output '
+                     'loop missing offline rate_limit stale timeout'.split())
+
+
+def stop_code(exc):
+    code=str(exc)
+    return code if code in STOP_CODES else 'internal'
 
 
 def shutdown():
@@ -42,7 +51,6 @@ class Job:
         self.lease=time.monotonic()+limits.lease
         self.paused_time=0
         self.deadline=time.monotonic()+limits.seconds
-        self.step_start=time.monotonic()
         self.used=self.rounds=self.context=0
         self.tokens=limits.tokens
         self.seen={}
@@ -78,6 +86,8 @@ class Job:
     def cancel(self):
         for s in self.steps:
             if s['state'] in ('running','queued','needs_input'):
+                if s['state']=='queued':
+                    s['skip_reason']='cancelled'
                 s['state']='cancelled'
         store.save(self,'cancelled')
         self.release()
@@ -110,8 +120,24 @@ class Job:
         with changed:
             self.check()
 
+    @contextmanager
+    def phase(self,step,key):
+        started=time.monotonic()-self.paused_time
+        try:
+            yield
+        finally:
+            with changed:
+                elapsed=max(0,round(1000*(time.monotonic()-self.paused_time-started)))
+                phases=step.setdefault('phases',{})
+                phases[key]=phases.get(key,0)+elapsed
+                step['ms']+=elapsed
+
     def invoke(self,step,seconds,fn):
         self.gate()
+        with self.phase(step,'invoke_ms'):
+            return self.call_with_timeout(seconds,fn)
+
+    def call_with_timeout(self,seconds,fn):
         started=time.monotonic()-self.paused_time
         done=threading.Event()
         outcome=[]
@@ -133,7 +159,6 @@ class Job:
         threading.Thread(target=worker,daemon=True).start()
         while not done.wait(.05):
             guard()
-        step['ms']+=max(0,round(1000*(time.monotonic()-self.paused_time-started)))
         guard()
         if isinstance(outcome[0],Exception):
             raise outcome[0]
@@ -325,6 +350,7 @@ class Job:
                     with changed:
                         self.check()
                         store.save(self,'running')
+                    with self.phase(step,'retry_ms'),changed:
                         until=time.monotonic()+delay
                         while time.monotonic()<until:
                             self.check()
@@ -345,7 +371,8 @@ class Job:
             args['assignment_id']=self.choice
         self.gate()
         step['request_ok']=True
-        feedback.verify(self,step,result,int(now().timestamp()))
+        with self.phase(step,'verify_ms'):
+            feedback.verify(self,step,result,int(now().timestamp()))
         if name=='study' and self.data.get('memory') and '还差' in result['text']:
             result['text']+='\n按当前偏好生成的方案仍有缺口。可核对预计用时或调整偏好后重新规划，截止时间保持不变。'
         self.observe(name,result,step)
@@ -443,7 +470,6 @@ class Job:
                     self.check()
                     step,args,key=self.batch.pop(0)
                     step['state']='running'
-                    self.step_start=time.monotonic()-self.paused_time
                     store.save(self,'running')
                 if step['name']=='model':
                     if self.cmd.mode!='auto':
@@ -468,7 +494,7 @@ class Job:
                     self.check()
                     store.save(self,'running')
         except Stop as exc:
-            error=str(exc)
+            error=stop_code(exc)
         except HTTPException:
             error='offline' if any(s['name']=='read' and s['state']=='running' for s in self.steps) else 'upstream'
         except (TypeError,KeyError,ValueError,AttributeError,OverflowError):
@@ -485,13 +511,14 @@ class Job:
                                     if s['state']=='running':
                                         s.update(code=error,at=int(now().timestamp()),retryable=s.get('retryable',False),
                                                  next=s.get('next','请检查参数、来源与授权'))
-                                        s['ms']=max(0,round((time.monotonic()-self.paused_time-self.step_start)*1000))
+                                    if s['state']=='queued':
+                                        s['skip_reason']='dependency'
                                     s['state']='cancelled' if s['state']=='queued' else 'failed'
                         if not error:
                             try:
                                 self.check()
                             except Stop as exc:
-                                error=str(exc)
+                                error=stop_code(exc)
                         if self.id in live:
                             self.finish(error)
                     finally:

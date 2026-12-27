@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from backend import config_manager as cm, database as sql
 from backend.agent import active, indexing
 from backend.app import local_only, secret, validation
-from backend.routers import dashboard, indexes, schedule
+from backend.routers import dashboard, indexes, schedule, learning, search
 
 
 def seed():
@@ -160,6 +160,8 @@ def create_demo():
     app.post('/api/active/confirm')(active.confirm)
     app.post('/api/active/hours')(active.hours)
     app.include_router(schedule.router,prefix='/api')
+    app.include_router(learning.router,prefix='/api')
+    app.include_router(search.router,prefix='/api')
     app.mount('/ui',StaticFiles(directory=cm.ASSETS))
     return app
 

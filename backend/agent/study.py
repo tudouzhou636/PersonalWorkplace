@@ -152,8 +152,15 @@ def draft(s:Study, allowed=None, *, current=None, snapshot=None, estimates=None,
     past=sum(bool(t['due'] and t['due']<=ts) for t in tasks)
     missing=sum(t['due'] is None for t in tasks)
     first,last=midnight(start),midnight(until)
-    busy=snapshot[1] if snapshot else rows("""SELECT s.start,s.end,b.assignment FROM schedule s LEFT JOIN study_blocks b ON s.id=b.event_id
-                 WHERE s.end>? AND s.start<? ORDER BY s.start""",(first-600,last+600))
+    if snapshot:
+        busy=snapshot[1]
+    else:
+        from ..routers.materials import _identity
+        owner=_identity(config()).hex()
+        busy=rows("""SELECT s.start,s.end,CASE WHEN o.owner=? THEN b.assignment END assignment,
+                     b.assignment IS NOT NULL AS reserved FROM schedule s
+                     LEFT JOIN study_blocks b ON s.id=b.event_id LEFT JOIN study_owners o ON o.event_id=s.id
+                     WHERE s.end>? AND s.start<? ORDER BY s.start""",(owner,first-600,last+600))
     busy=sorted(busy,key=lambda e:e['start'])
     slots=[]
     limits={}

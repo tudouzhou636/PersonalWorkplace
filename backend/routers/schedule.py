@@ -57,6 +57,10 @@ def save_one(c, values, key=None):
 
 
 def erase(c, key):
+    if c.execute("SELECT 1 FROM study_timers WHERE event_id=? AND phase!='closed'",(key,)).fetchone():
+        raise HTTPException(409,'请先结束或放弃该学习块的计时')
+    c.execute('DELETE FROM study_refs WHERE event_id=?',(key,))
+    c.execute('DELETE FROM study_owners WHERE event_id=?',(key,))
     c.execute('DELETE FROM weekly_events WHERE event_id=?',(key,))
     c.execute('DELETE FROM study_blocks WHERE event_id=?',(key,))
     c.execute('DELETE FROM schedule WHERE id=?',(key,))

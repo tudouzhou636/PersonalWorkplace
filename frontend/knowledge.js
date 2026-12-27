@@ -1,3 +1,23 @@
+// Reopen the authorized version on every click. No excerpt is kept on the block.
+app.component('LearningPage',{props:['obj','scope','point'],setup(p){
+  const viewer=ref(),item=ref(),error=ref(''),busy=ref(false)
+  let alive=true
+  async function open(){
+    busy.value=true;error.value='';item.value=null
+    try{
+      const {id,rev,seq}=p.point
+      const page=await api('learning/page','POST',{obj:p.obj,scope:p.scope,ref:{id,rev,seq}})
+      if(alive){item.value=page;viewer.value.showModal()}
+    }catch(e){if(alive)error.value=e.message}finally{busy.value=false}
+  }
+  onUnmounted(()=>{alive=false;item.value=null})
+  return {viewer,item,error,busy,open}
+},template:`<button type="button" :disabled="busy" @click="open">{{point.name}} · v{{point.rev}} · {{point.locator}}</button>
+<span v-if="error" role="alert" class="red">{{error}}</span>
+<dialog class="kbDialog" ref="viewer" @close="item=null">
+<button type="button" @click="viewer.close()">返回</button>
+<template v-if="item"><h3>{{item.name}} · v{{item.rev}} · {{item.locator}}</h3><pre>{{item.excerpt}}</pre></template>
+</dialog>`})
 app.component('KnowledgeChat',{
  setup(){
   const box=ref(),shown=ref(false)

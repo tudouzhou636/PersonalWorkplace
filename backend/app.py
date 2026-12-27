@@ -8,6 +8,7 @@ from .routers import settings, schedule, diary, ddl, sports
 from .fetchers import tennis
 from .routers import dashboard, agent
 from .routers import materials, office, chat, mail, briefing, tasks, memories, indexes
+from .routers import learning, search
 import mimetypes
 mimetypes.add_type('text/javascript','.mjs')
 from . import scheduler
@@ -50,6 +51,8 @@ def index():
 for mod in (settings, schedule, diary, ddl, sports, dashboard, agent, scheduler, materials, office, chat, mail, briefing, tasks, memories, indexes, active):
     app.include_router(mod.router, prefix='/api')
 app.mount('/ui', StaticFiles(directory=cm.ASSETS), name='ui')
+app.include_router(learning.router,prefix='/api')
+app.include_router(search.router,prefix='/api')
 
 
 def create():

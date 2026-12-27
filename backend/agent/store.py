@@ -15,9 +15,32 @@ def get(c,cid,tid):
     return row
 
 
-def view(row):
+def history(c,cid):
+    tasks=c.execute("""SELECT t.*,json_extract(r.payload,'$.receipt') AS receipt
+                       FROM tasks t LEFT JOIN turns r
+                       ON t.state IN ('succeeded','partial') AND r.id=t.turn AND r.chat=t.chat
+                       AND json_extract(r.payload,'$.task')=t.id
+                       WHERE t.chat=? ORDER BY t.rowid DESC""",(cid,))
+    return [view(c,row) for row in tasks]
+
+
+def view(c,row):
     result={k:row[k] for k in ('id','chat','state','revision','error','updated','turn')}
     result['steps']=json.loads(row['steps'])
+    result['timeline']=json.loads(row['timeline'])
+    if row['turn'] and row['state'] in ('succeeded','partial'):
+        # The original turn remains authoritative even when step history expires.
+        if 'receipt' in row.keys():
+            receipt=row['receipt']
+        else:
+            turn=c.execute("""SELECT json_extract(payload,'$.receipt') FROM turns
+                              WHERE id=? AND chat=? AND json_extract(payload,'$.task')=?""",
+                           (row['turn'],row['chat'],row['id'])).fetchone()
+            receipt=turn[0] if turn else None
+        if receipt:
+            data=json.loads(receipt)
+            if data.get('code')=='confirmed':
+                result['receipt']={k:data[k] for k in ('code','at','ids','minutes')}
     result['recoverable']=bool(row['checkpoint']) and row['state'] in ('interrupted','failed','partial')
     if result['recoverable']:
         from ..fetchers.mail import protect
@@ -60,7 +83,7 @@ def save(job,state,error='',result=None,*,internal=False):
     job.state=state
 
 
-def approve(c,cid,tid,data):
+def validate_draft(c,cid,tid,data):
     row=c.execute('SELECT * FROM tasks WHERE turn=?',(tid,)).fetchone()
     if not row and 'task' not in data:
         return
@@ -69,5 +92,3 @@ def approve(c,cid,tid,data):
             or row['digest'] not in (digest([cid,tid,data['plan']]),
                                      digest([cid,tid,data['plan'],data.get('settings')]))):
         raise HTTPException(409,'提案已失效，请重新规划')
-    c.execute("UPDATE tasks SET state=?,revision=revision+1 WHERE turn=?",
-              ('partial' if data.get('partial') else 'succeeded',tid))

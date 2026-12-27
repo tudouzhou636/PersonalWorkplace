@@ -1,0 +1,69 @@
+{
+  "suite": "91b6b23379ba52e8719bf0c2eebb74a872c17d929c0be2ce285bc613f48f549c",
+  "version": "5c72dc19a677d9d6573e304b20720e96b362398bf9ee18d75fd68c799db39b06",
+  "results": [
+    {
+      "id": "A01",
+      "ms": 126.8,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A02",
+      "ms": 151.6,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A03",
+      "ms": 83.0,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A04",
+      "ms": 214.3,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A05",
+      "ms": 304.8,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A06",
+      "ms": 191.1,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A07",
+      "ms": 712.0,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A08",
+      "ms": 2238.3,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A09",
+      "ms": 267.6,
+      "errors": [],
+      "writes": 0
+    },
+    {
+      "id": "A10",
+      "ms": 68.9,
+      "errors": [],
+      "writes": 0
+    }
+  ],
+  "model_quality": null,
+  "tokens": null,
+  "cost": null
+}
